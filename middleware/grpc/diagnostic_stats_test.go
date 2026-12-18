@@ -45,7 +45,11 @@ func checkRPCDiagnosticCase(t *testing.T, client bool, mode string) {
 	policy, err := diagnostic.NewPolicy(rpcPolicyConfig(mode))
 	require.NoError(t, err)
 	first, second := tracetest.NewInMemoryExporter(), tracetest.NewInMemoryExporter()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(first), sdktrace.WithSyncer(second))
+	tp := sdktrace.NewTracerProvider(
+		sdktrace.WithSampler(sdktrace.AlwaysSample()),
+		sdktrace.WithSyncer(first),
+		sdktrace.WithSyncer(second),
+	)
 	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
 	provider, err := metry.FromSDK(
 		metry.SDKDependencies{

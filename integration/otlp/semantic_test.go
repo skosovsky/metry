@@ -68,9 +68,7 @@ func TestIntegrationPublicAPI_OTLPGenAISemantics(t *testing.T) {
 	// Arrange: external public consumer, real exporters and loopback protobuf wire.
 	// Explicit flush supplies the single cumulative snapshot under assertion.
 	// External exporter settings must not schedule extra snapshots or change it.
-	t.Setenv("OTEL_METRIC_EXPORT_INTERVAL", "3600000")
-	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE", "cumulative")
-	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION", "explicit_bucket_histogram")
+	configureManualFlush(t)
 	received := &semanticReceiver{}
 	server := httptest.NewServer(http.HandlerFunc(received.serve))
 	t.Cleanup(server.Close)

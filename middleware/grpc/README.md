@@ -7,8 +7,9 @@ go get github.com/skosovsky/metry
 go get github.com/skosovsky/metry/middleware/grpc
 ```
 
-Use matching versions of both modules after the clear break. gRPC and otelgrpc
-are dependencies of this module only; the root module does not import them.
+Use matching versions of both modules after the clear break. Core imports
+neither gRPC nor otelgrpc. This middleware uses both directly. The separate
+OTLP integration test module also depends on gRPC indirectly.
 
 Create runtime with `metry.New(...)` or borrow a host pipeline with `metry.FromSDK(...)`,
 then pass `provider` directly. The implementation obtains dependencies through

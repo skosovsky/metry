@@ -70,7 +70,7 @@ func TestIntegrationHTTPQuery(t *testing.T) {
 func checkHTTPQuery(t *testing.T, tc queryCase, borrowed, custom, wire bool) {
 	t.Helper()
 	// Arrange.
-	t.Setenv("OTEL_METRIC_EXPORT_INTERVAL", "3600000")
+	configureManualFlush(t)
 	out := tracetest.NewInMemoryExporter()
 	metrics := testutil.NewInMemoryMetricExporter()
 	var spans sdktrace.SpanExporter = out

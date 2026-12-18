@@ -52,7 +52,9 @@ policy and rethrown to the caller.
 Finish calls before shutdown. Check ForceFlush on owned resources while they
 are live. With the batch processor in SDK 1.47 and 1.48, a rejected pending batch can surface
 through ForceFlush, or through the host OTel error handler during shutdown
-while Shutdown returns nil. An exporter shutdown error is separate. Neither
+while Shutdown returns nil. If a timer or full batch triggers an earlier background export,
+the error goes to the OTel error handler and a later ForceFlush can return nil.
+An exporter shutdown error is separate. Neither
 successful shutdown nor sampled spans prove delivery. FromSDK leaves shutdown to the host. Only an explicit
 FlushDependencies requests a flush of borrowed dependencies. metry adds no retry queue.
 
@@ -61,8 +63,9 @@ must be static or otherwise bounded by the host; GenAI's vocabulary and series
 budget do not automatically cover the generic registry or executor.
 
 HTTP and generic executor use root `metry.HTTPHandler` and `metry.ExecutorWrap`.
-gRPC implementation and dependencies belong exclusively to `middleware/grpc`,
-which uses the explicit SDK bridge. Core imports neither gRPC nor its OTel adapter.
+The gRPC middleware API lives in `middleware/grpc` and uses the explicit SDK
+bridge. The `integration/otlp` test module also depends on gRPC indirectly.
+Core imports neither gRPC nor its OTel adapter.
 
 TraceSnapshot and AsyncHandle tokens are bounded to 2048 encoded bytes and carry
 trace references only, not baggage or business state. Supported tracestate is
@@ -180,3 +183,19 @@ Use Pattern for a bounded route name. Read query values and forms only in
 the application handler. See [HTTP query boundary](PRIVACY.md#http-query-boundary)
 for the receiver checks. Repeat them on every independently installed
 otelhttp.NewHandler. Upgrading metry alone leaves those handlers unchanged.
+
+## Transport acceptance matrix
+
+Check each module with GOWORK=off before checking the workspace. The versions
+below describe this release build. Consumer MVS may select newer versions.
+
+| Module | Tested dependencies | Expected signals |
+|---|---|---|
+| root | OTel 1.48.0, otelhttp 0.73.0 | SDK resource schema 1.45.0, no automatic url.query, no gRPC or OTLP exporter package in the core consumer |
+| middleware/grpc | grpc 1.86.0, otelgrpc 0.73.0 | client and server spans parented across RPC, original status for the caller, default diagnostics omit message text, cancelled streams stop |
+| integration/otlp | HTTP trace and metric exporters and otlptrace 1.48.0, proto/otlp 1.12.0, grpc 1.86.0, grpc-gateway/v2 2.35.0 | decoded protobuf traces and metrics agree on resource, scope-specific schema and typed measurements, a rejected pending batch surfaces when ForceFlush sends it |
+
+Transport checks target protobuf 1.36.12 and genproto/googleapis/api and rpc
+v0.0.0-20261214173527-5f09e1c32006 where selected. The application chooses,
+configures and pins its own exporters. The loopback module is a test consumer.
+Installing it is unnecessary for applications using the core SDK.
