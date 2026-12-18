@@ -501,16 +501,6 @@ func (t *Tracker) recordIntHistogram(
 	histogram.Record(ctx, int64(value.Value), metric.WithAttributes(t.boundedMetricAttributes(instrument, attrs)...))
 }
 
-// RecordCacheHit records cache metadata on the span stored in ctx.
-func (t *Tracker) RecordCacheHit(ctx context.Context, hit bool, source string) {
-	mutateSpan(ctx, func(span trace.Span) {
-		span.SetAttributes(
-			attribute.Bool(CacheHit, hit),
-			attribute.String(RetrievalSource, referenceWithConfig(source, t.cfg)),
-		)
-	})
-}
-
 // metricMeta applies the same bounded metadata policy to actual metric facts.
 func metricMeta(meta Meta, cfg recorderConfig) Meta {
 	meta.Provider = metadataWithConfig(ProviderName, meta.Provider, cfg)

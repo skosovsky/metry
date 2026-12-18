@@ -90,32 +90,17 @@ func TestRecorder_RecordOperation_DefaultsProviderWhenUnbound(t *testing.T) {
 	)
 }
 
-func TestRecorder_RecordTraceIOAndStreamingMetricsUseRecorderBoundary(t *testing.T) {
+func TestRecorder_HostEnrichmentAndStreamingMetrics(t *testing.T) {
 	tracker, provider, memMetric, memTrace := newTestTrackerWithMetrics(t, WithRawPayloads())
 	recorder := tracker.Recorder().ForProvider("gemini")
 	ctx := WithScope(context.Background(), Scope{Operation: "chat"})
 
-	spanCtx, end, err := provider.StartSpan(ctx, "handler", "chat-handler")
+	_, span, grant, err := tracker.StartHostSpan(ctx, "handler", "chat-handler")
 	require.NoError(t, err)
-	err = recorder.RecordTraceIO(
-		spanCtx,
-		Payload{
-			SystemInstructions: nil,
-			InputMessages: []Message{{
-				Role:  "user",
-				Parts: []ContentPart{{Type: "text", Content: "question"}},
-			}},
-			OutputMessages: nil,
-		},
-		Payload{
-			SystemInstructions: nil,
-			InputMessages:      nil,
-			OutputMessages: []Message{{
-				Role:  "assistant",
-				Parts: []ContentPart{{Type: "text", Content: "answer"}},
-			}},
-		},
-	)
+	err = grant.Apply(span, SpanEnrichment{Payload: Payload{
+		InputMessages:  []Message{{Role: "user", Parts: []ContentPart{{Type: "text", Content: "question"}}}},
+		OutputMessages: []Message{{Role: "assistant", Parts: []ContentPart{{Type: "text", Content: "answer"}}}},
+	}})
 	require.NoError(t, err)
 	require.NoError(t, recorder.RecordStreamingCompletion(ctx, StreamingCompletion{
 		Meta:              Meta{Provider: "caller-provider"},
@@ -125,7 +110,7 @@ func TestRecorder_RecordTraceIOAndStreamingMetricsUseRecorderBoundary(t *testing
 		FirstTokenPresent: true,
 	}))
 
-	end()
+	span.End()
 	flushTestProvider(t, provider)
 	spans := memTrace.GetSpans()
 	require.Len(t, spans, 2)
@@ -134,7 +119,8 @@ func TestRecorder_RecordTraceIOAndStreamingMetricsUseRecorderBoundary(t *testing
 	assert.Equal(t, "completed", testutil.SpanStubStringAttr(t, completed, "metry.observation.kind"))
 	assert.Contains(t, testutil.SpanStubStringAttr(t, handler, InputMessages), "question")
 	assert.Contains(t, testutil.SpanStubStringAttr(t, handler, OutputMessages), "answer")
-	assert.Equal(t, "gemini", testutil.SpanStubStringAttr(t, handler, ProviderName))
+	assert.False(t, testutil.SpanStubHasAttr(handler, ProviderName))
+	assert.Equal(t, "gemini", testutil.SpanStubStringAttr(t, completed, ProviderName))
 
 	rm := metrytest.CollectResourceMetrics(t, provider, memMetric)
 	assert.InDelta(t, 1.0, metrytest.Float64HistogramSum(t, rm, metrytest.MetricSelector{Name: TTFTMetricName}), 1e-9)

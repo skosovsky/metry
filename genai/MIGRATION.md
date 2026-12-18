@@ -14,6 +14,22 @@ experiment IDs just to record an online result. References are bounded opaque
 caller identities; metry does not import evaly or run assessments. See the
 host-owned [ready-grade adapter](../examples/genai_recorder/evaluation_adapter.go).
 
+The implicit `RecordTraceIO` and `RecordCacheHit` methods have been removed.
+Map input and output into one `OperationResult.Payload`. Call `RecordOperation`
+for a completed observation, or finish the existing operation handle once.
+Do not submit a second operation to add fields.
+
+For [host adapters](../examples/genai_host_span/main.go), replace the host's
+original tracer.Start at the point where the owner consents. Call
+`Tracker.StartHostSpan` with the host's scope, name and start options. The
+returned permission can enrich only that span using the owner's configuration.
+Pass a `CacheObservation` to include a boolean hit and a protected source.
+The owner remains responsible for status and End. The adapter requires a
+concrete Go SDK tracer provider. A wrapped or custom provider returns
+`ErrSpanPermission` without starting a span. In that case keep the host's
+original instrumentation and omit enrichment. A span already started without
+consent cannot be granted access through its context.
+
 Generic `Provider.StartSpan` completion now preserves the explicitly assigned
 OTel status and leaves unknown outcomes Unset. Calling its returned `SpanEnd`
 does not establish success. Hosts that know a successful result may explicitly
@@ -96,8 +112,7 @@ bounded `unknown` error class and a categorical callback-failure event, without
 raw panic text even under raw diagnostic opt-in. The handle becomes terminal;
 later `Finish` or `Close` returns `ErrFinalized`. Ordinary validation errors stay
 correctable. Callbacks in start/completed-result paths, including async feedback
-sanitization, run before a new span is created. `RecordTraceIO` does not own the
-borrowed span and never ends it on callback failure. Diagnostic-policy sanitizer
+sanitization, run before a new span is created. Owner enrichment leaves the host span active and unchanged on callback failure. Diagnostic-policy sanitizer
 failures retain their existing guarded, fail-closed behavior.
 
 Provider owns configuration, lazy instruments and shutdown state. Owned shutdown

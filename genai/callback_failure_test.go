@@ -227,19 +227,20 @@ func TestHostCallbackPanicBeforeStartExportsNothing(t *testing.T) {
 }
 
 func TestHostCallbackPanicPreservesBorrowedSpan(t *testing.T) {
-	for _, kind := range []string{"trace IO", "feedback", "async classifier"} {
+	for _, kind := range []string{"host enrichment", "feedback", "async classifier"} {
 		t.Run(kind, func(t *testing.T) {
 			// Arrange: the origin span belongs to the host, not the GenAI recorder.
 			sentinel := &struct{ Secret string }{callbackSecret}
 			tr, provider, exports := newCallbackFailureTracker(t, "payload", sentinel)
-			ctx, span := provider.SDK().TracerProvider.Tracer("host").Start(t.Context(), "origin")
+			ctx, span, grant, startErr := tr.StartHostSpan(t.Context(), "host", "origin")
+			require.NoError(t, startErr)
 			handle, err := metry.NewAsyncHandle(ctx)
 			require.NoError(t, err)
 			// Act.
 			require.PanicsWithValue(t, sentinel, func() {
 				switch kind {
-				case "trace IO":
-					_ = tr.RecordTraceIO(ctx, Payload{}, Payload{})
+				case "host enrichment":
+					_ = grant.Apply(span, SpanEnrichment{Payload: Payload{}})
 				case "feedback":
 					_ = tr.RecordAsyncFeedback(ctx, handle, 0, "feedback")
 				case "async classifier":

@@ -160,11 +160,15 @@ The supported subset is pinned to GenAI Development commit `e07f4eb`; schema ide
 
 ## GenAI API
 
+Send payloads with `OperationResult` once. A context can provide a parent,
+but it grants no permission to change that parent. For a host-owned span see
+[explicit enrichment](examples/genai_host_span/main.go) and the
+[ownership contract](genai/OUTCOMES.md#span-ownership).
+
 Use `genai.Recorder` as the application boundary:
 
 - `RecordOperation(ctx, Operation, OperationResult, attrs...)`
 - `StartOperation(ctx, Operation, RecordingOptions)` followed by `OperationHandle.Finish(OperationResult)`
-- `RecordTraceIO(ctx, input, output)`
 - `RecordStreamingCompletion(ctx, StreamingCompletion)`
 - `StartTool(ctx, ToolCall, opts...) (context.Context, *ToolHandle, error)`
 - `ToolHandle.Finish(ToolResult) error` / `Close() error`
@@ -548,7 +552,7 @@ Controlled structured attributes are JSON strings; sanitation precedes encoding.
 - Span **event** text (e.g. LLM-judge reasoning on evaluation events when payloads are enabled) uses a separate, smaller default (`4096` bytes) via `genai.WithEventTextByteLimit`, because backends often cap event attributes more strictly than span attributes.
 - Text-only feedback/query/reasoning channels use UTF-8-safe text truncation, not a JSON envelope.
 
-Invalid/beyond-bound message payloads return `ObservationError` before operation/interaction writes. `RecordTraceIO` now returns an error and leaves the active span untouched on rejection. Invalid handle finalization can be corrected without consuming the finalization guard. Tool payload rejection omits the payload and records a bounded `metry.observation.rejected` event with field/rule; it never changes the tool's business outcome. Custom attributes are outside this checked payload boundary.
+Invalid/beyond-bound message payloads return `ObservationError` before operation/interaction writes. Invalid handle finalization can be corrected without consuming the finalization guard. Tool payload rejection omits the payload and records a bounded `metry.observation.rejected` event with field/rule; it never changes the tool's business outcome. Custom attributes are outside this checked payload boundary.
 
 ## HTTP middleware
 

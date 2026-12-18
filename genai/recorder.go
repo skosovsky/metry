@@ -113,7 +113,6 @@ type Recorder interface {
 	) (context.Context, *OperationHandle, error)
 	ForProvider(provider string) Recorder
 	RecordOperation(ctx context.Context, op Operation, result OperationResult, attrs ...metry.Attribute) error
-	RecordTraceIO(ctx context.Context, input, output Payload) error
 	RecordStreamingCompletion(ctx context.Context, event StreamingCompletion) error
 	StartTool(ctx context.Context, call ToolCall, opts ...ToolOption) (context.Context, *ToolHandle, error)
 	StartRetrieval(
@@ -189,10 +188,6 @@ func validateOperationName(name string) error {
 	if strings.TrimSpace(name) == "" || len(name) > maxIdentityBytes || !utf8.ValidString(name) {
 		return invalidObservation("operation", "malformed")
 	}
-	return nil
-}
-
-func (noopRecorder) RecordTraceIO(context.Context, Payload, Payload) error {
 	return nil
 }
 
@@ -344,21 +339,6 @@ func validateCompletedResult(result OperationResult) error {
 	if result.Streaming != nil {
 		return validateStreamTimings(*result.Streaming, result.Duration)
 	}
-	return nil
-}
-
-func (r trackerRecorder) RecordTraceIO(ctx context.Context, input, output Payload) error {
-	if r.tracker == nil {
-		return nil
-	}
-	if err := r.tracker.RecordTraceIO(ctx, input, output); err != nil {
-		return err
-	}
-	mutateSpan(ctx, func(span trace.Span) {
-		span.SetAttributes(
-			attribute.Key(ProviderName).String(metadataWithConfig(ProviderName, r.recorderProvider(), r.tracker.cfg)),
-		)
-	})
 	return nil
 }
 

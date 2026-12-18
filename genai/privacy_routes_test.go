@@ -105,8 +105,16 @@ func TestPrivacyBeforeFanoutProtectsBothIndependentSinks(t *testing.T) {
 			)
 			require.NoError(t, invocationErr)
 			require.NoError(t, invocation.Finish(InvocationResult{Status: OperationStatusOK}))
-			tracker.RecordCacheHit(retrievalCtx, true, secret)
-			require.NoError(t, tracker.RecordTraceIO(retrievalCtx, payload, payload))
+			_, host, grant, hostErr := tracker.StartHostSpan(retrievalCtx, "host", "cache")
+			require.NoError(t, hostErr)
+			require.NoError(
+				t,
+				grant.Apply(
+					host,
+					SpanEnrichment{Payload: payload, Cache: &CacheObservation{Hit: true, Source: secret}},
+				),
+			)
+			host.End()
 			require.NoError(t, finishRetrieval.Finish(RetrievalResult{Status: OperationStatusOK, ReturnedDocuments: 0}))
 			origin, err := recorder.StartAsync(context.Background(), secret)
 			require.NoError(t, err)
@@ -123,7 +131,7 @@ func TestPrivacyBeforeFanoutProtectsBothIndependentSinks(t *testing.T) {
 			// Assert: no secret in any owned span/event/status field on either route.
 			for _, sink := range []*testutil.InMemoryTraceExporter{first, second} {
 				spans := sink.GetSpans()
-				require.Len(t, spans, 9)
+				require.Len(t, spans, 10)
 				priceReference := testutil.SpanStubStringAttr(t, spans[0], "metry.usage.price_reference")
 				assertExportedPriceReference(t, priceReference, secret, mode.raw)
 				for _, span := range spans {

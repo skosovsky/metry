@@ -23,6 +23,15 @@ with the host. Direct host SDK writes and framework error logs are host-owned.
 | Outbound baggage | No business keys by default; explicit egress allowlist | Trace acceptance/rejection is independent of business baggage permissions |
 | Custom attributes, direct SDK calls, custom handlers/exporters | Host-owned | These can bypass all library-controlled content routes |
 
+GenAI context propagation provides lineage only. A recorder writes its own
+span even when two clients share an SDK. Sharing an exporter still exposes
+both clients' spans to that exporter. `ForProvider` changes the label only.
+`Detached` preserves a link, so remove the source reference entirely when
+correlation is forbidden. Host enrichment requires the separate permission
+returned by `Tracker.StartHostSpan` and the exact active target. Never forward
+that permission as context data. The owner controls payload sanitation and
+cache source protection. No sender policy can override them in `Apply`.
+
 `diagnostic.NewPolicy` validates immutable configuration. Input strings are valid
 UTF-8 and at most 65536 bytes; output is at most 4096 bytes. Positive configured
 limits can lower these maxima. Oversized or invalid text is rejected before a

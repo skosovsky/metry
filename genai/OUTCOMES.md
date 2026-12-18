@@ -24,12 +24,37 @@ an existing span with error outcome, `error.type=unknown` and the declared
 panic reaches the host; raw panic content is never exported by this path, even
 with raw diagnostic opt-in. The handle becomes terminal. Start/completed-result
 paths sanitize and classify before creating their span; a callback panic creates
-no observation. `RecordTraceIO` borrows the context span and leaves its outcome
-and lifetime to the host. Diagnostic-policy sanitizer failures retain guarded,
+no observation. Diagnostic-policy sanitizer failures retain guarded,
 fail-closed semantics. Custom SDK failures are outside this callback guarantee.
 
 See [INTEGRATION.md](../INTEGRATION.md) for shared-object concurrency, callback
 requirements, explicit noop selection and SDK shutdown ownership.
+
+## Span ownership
+
+For completed work use `RecordOperation` with `OperationResult.Payload`. For
+an interval use `StartOperation` and a single successful `Finish`. The recorder
+may inherit a parent but writes only its own span. `ForProvider` selects metadata
+and grants no permission. `RecordingOptions.Detached` starts a root with a link
+to the source. If correlation is forbidden, supply a context without the
+source reference and omit explicit links and identities.
+
+For a host span, its owner opts in at creation using `Tracker.StartHostSpan`
+in place of the SDK tracer's Start. This requires the Go SDK tracer provider.
+Only the owner receives a separate `SpanEnricher`. Keep it out of context.
+No grant can be reconstructed from a span, trace IDs or a context. Existing
+spans created without a grant cannot be retrofitted. Pass the grant and exact
+target explicitly to a trusted adapter. `Apply` prepares the payload and optional
+cache fields with the owner's policy, then writes them together. It creates
+no operation, changes no status, emits no measurements and never ends the span.
+Missing permission or a nil target returns ErrSpanPermission. For a valid
+grant the bound span's inactivity takes precedence (ErrInactiveSpan), even
+when the supplied target differs. A different target for an active grant
+returns ErrSpanPermission. Each replacement of a payload channel also
+replaces its boolean truncation marker. Omitted channels are unchanged. A validation error writes nothing. A
+sanitizer panic propagates before any write. The owner joins all writers before
+End. SDK attribute limits, concurrent End and direct host use of OTel are
+outside this guarantee. With capture disabled only cache metadata is eligible.
 
 ## Outcome table
 

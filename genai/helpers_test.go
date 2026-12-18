@@ -190,13 +190,6 @@ func TestRecordInteraction_Success_SetsOkStatus(t *testing.T) {
 	testutil.AssertSpanStubOkStatus(t, spans[0])
 }
 
-func TestRecordCacheHit_NoSpan_NoPanic(t *testing.T) {
-	tracker, _, _ := newTestTracker(t)
-	require.NotPanics(t, func() {
-		tracker.RecordCacheHit(context.Background(), true, "cache")
-	})
-}
-
 func TestRecorderTool_WithKeepHint_ExportsSpanWhenBaseSamplerDrops(t *testing.T) {
 	tracker, provider, mem := newTestTrackerWithSampler(t, NewHintSampler(metry.NeverSample()))
 	recorder := tracker.Recorder()
@@ -301,14 +294,16 @@ func TestRecordInteraction_TruncatedPayloadRemainsValidJSON(t *testing.T) {
 	assert.True(t, json.Valid([]byte(value)))
 }
 
-func TestRecordCacheHit(t *testing.T) {
+func TestSpanEnricherCache(t *testing.T) {
+	// Arrange.
 	tracker, provider, mem := newTestTracker(t)
-
-	ctx, end, err := provider.StartSpan(context.Background(), "genai-test", "span")
+	_, span, grant, err := tracker.StartHostSpan(t.Context(), "genai-test", "span")
 	require.NoError(t, err)
-	tracker.RecordCacheHit(ctx, true, "pgvector_cache")
-	end()
-
+	// Act.
+	err = grant.Apply(span, SpanEnrichment{Cache: &CacheObservation{Hit: true, Source: "pgvector_cache"}})
+	span.End()
+	// Assert.
+	require.NoError(t, err)
 	flushTestProvider(t, provider)
 	spans := mem.GetSpans()
 	require.Len(t, spans, 1)
