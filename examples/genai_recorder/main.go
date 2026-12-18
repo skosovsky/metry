@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"time"
 
@@ -86,7 +87,7 @@ func main() {
 		panic(err)
 	}
 
-	if err := recordExampleTool(ctx, recorder); err != nil {
+	if err := recordFinance(ctx, recorder); err != nil {
 		panic(err)
 	}
 	endRequest()
@@ -192,13 +193,13 @@ func hasRecorderOperationSpan(spans tracetest.SpanStubs) bool {
 		if attrString(span.Attributes, genai.OperationStatus) != genai.OperationStatusOK {
 			return false
 		}
-		attrs := attribute.NewSet(span.Attributes...)
+		attrs := attribute.NewSet(slices.Clone(span.Attributes)...)
 		input, _ := attrs.Value(genai.InputMessages)
 		messages := input.AsSlice()
 		if len(messages) != 1 {
 			return false
 		}
-		message := attribute.NewSet(messages[0].AsMap()...)
+		message := attribute.NewSet(slices.Clone(messages[0].AsMap())...)
 		parts, _ := message.Value("parts")
 		if len(parts.AsSlice()) != 1 {
 			return false
@@ -227,7 +228,7 @@ func hasFloat64Histogram(rm *metricdata.ResourceMetrics, name string) bool {
 }
 
 func attrString(attrs []attribute.KeyValue, key string) string {
-	set := attribute.NewSet(attrs...)
+	set := attribute.NewSet(slices.Clone(attrs)...)
 	value, ok := set.Value(attribute.Key(key))
 	if !ok {
 		return ""
@@ -244,4 +245,22 @@ func recordExampleTool(ctx context.Context, recorder genai.Recorder) error {
 	}
 	defer func() { _ = tool.Close() }()
 	return tool.Finish(genai.ToolResult{Status: genai.OperationStatusOK, Result: `{"matches":1}`})
+}
+
+func recordFinance(ctx context.Context, recorder genai.Recorder) error {
+	// A synthetic financial request inherits timing and usage, with no bodies.
+	finance := genai.WithoutRawReferences(genai.WithoutPayloads(ctx))
+	if err := recorder.RecordOperation(finance, genai.Operation{Name: "chat", Model: "ledger"}, genai.OperationResult{
+		Status:   genai.OperationStatusOK,
+		Duration: demoOperationDuration,
+		Usage:    genai.Usage{InputTokens: genai.Observe(demoInputTokens, genai.UnitTokens, genai.SourceMeasured)},
+		Payload: genai.Payload{
+			InputMessages: []genai.Message{
+				{Role: "user", Parts: []genai.ContentPart{{Type: "text", Content: "Total synthetic invoice A42"}}},
+			},
+		},
+	}); err != nil {
+		return err
+	}
+	return recordExampleTool(finance, recorder)
 }

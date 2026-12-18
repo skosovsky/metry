@@ -66,6 +66,7 @@ func startRetrieval(
 	req RetrievalRequest,
 	startOpts ...ChildSpanOption,
 ) (context.Context, *RetrievalHandle, error) {
+	t = t.forContext(ctx)
 	if err := validateRetrievalStart(name, req); err != nil {
 		return ctx, nil, err
 	}
@@ -131,7 +132,7 @@ func (h *RetrievalHandle) Finish(result RetrievalResult) error {
 	}
 	var encoded attribute.Value
 	var truncated bool
-	if h.tracker != nil && len(documents) > 0 {
+	if h.tracker != nil && h.tracker.cfg.limits&noBodies == 0 && len(documents) > 0 {
 		protectRetrievalDocuments(documents, h.tracker.cfg)
 		encoded, truncated, err = structuredDocuments(documents, h.tracker.cfg.PayloadByteLimit())
 		if err != nil {

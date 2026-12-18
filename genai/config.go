@@ -10,6 +10,7 @@ const defaultEventTextByteLimit = 4096
 type Option func(*recorderConfig)
 
 type recorderConfig struct {
+	limits                  captureLimits
 	profile                 Profile
 	recordPayloads          bool
 	payloadPolicy           PayloadPolicy
@@ -21,6 +22,7 @@ type recorderConfig struct {
 
 func defaultRecorderConfig() recorderConfig {
 	return recorderConfig{
+		limits:                  0,
 		profile:                 DefaultProfile(),
 		recordPayloads:          false,
 		payloadPolicy:           RedactPayloadPolicy(),
@@ -49,7 +51,7 @@ func buildRecorderConfig(opts ...Option) recorderConfig {
 }
 
 func (c recorderConfig) RecordPayloads() bool {
-	return c.recordPayloads
+	return c.recordPayloads && c.limits&noBodies == 0
 }
 
 func (c recorderConfig) PayloadPolicy() PayloadPolicy {

@@ -68,35 +68,8 @@ func TestIntegrationPublicAPI_OTLPGenAISemantics(t *testing.T) {
 	// Arrange: external public consumer, real exporters and loopback protobuf wire.
 	// Explicit flush supplies the single cumulative snapshot under assertion.
 	// External exporter settings must not schedule extra snapshots or change it.
-	configureManualFlush(t)
-	received := &semanticReceiver{}
-	server := httptest.NewServer(http.HandlerFunc(received.serve))
-	t.Cleanup(server.Close)
 	ctx := t.Context()
-	endpoint := strings.TrimPrefix(server.URL, "http://")
-	traces, err := otlptracehttp.New(ctx, otlptracehttp.WithEndpoint(endpoint), otlptracehttp.WithInsecure(),
-		otlptracehttp.WithCompression(otlptracehttp.NoCompression), otlptracehttp.WithURLPath("/v1/traces"))
-	require.NoError(t, err)
-	metrics, err := otlpmetrichttp.New(ctx, otlpmetrichttp.WithEndpoint(endpoint), otlpmetrichttp.WithInsecure(),
-		otlpmetrichttp.WithCompression(otlpmetrichttp.NoCompression), otlpmetrichttp.WithURLPath("/v1/metrics"))
-	if err != nil {
-		_ = traces.Shutdown(context.Background())
-	}
-	require.NoError(t, err)
-	provider, err := metry.New(
-		ctx,
-		metry.WithServiceName("semantic-consumer"),
-		metry.WithServiceVersion("fixture-v1"),
-		metry.WithEnvironment("fixture-env"),
-		metry.WithExporter(traces),
-		metry.WithMetricExporter(metrics),
-	)
-	if err != nil {
-		_ = traces.Shutdown(context.Background())
-		_ = metrics.Shutdown(context.Background())
-	}
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
+	received, provider := newSemanticReceiver(t)
 	tracker, err := genai.NewTrackerFromProvider(provider, genai.WithPayloadPolicy(genai.RedactPayloadPolicy()))
 	require.NoError(t, err)
 	require.Equal(t, "metry.genai.semconv.0.1.0.v1", tracker.Contract().Schema().ID())
@@ -446,4 +419,39 @@ func assertProfileDurations(t *testing.T, packets [][]byte) {
 		},
 		counts,
 	)
+}
+
+func newSemanticReceiver(t *testing.T) (*semanticReceiver, *metry.Provider) {
+	t.Helper()
+	configureManualFlush(t)
+	received := &semanticReceiver{}
+	server := httptest.NewServer(http.HandlerFunc(received.serve))
+	t.Cleanup(server.Close)
+	ctx := t.Context()
+	endpoint := strings.TrimPrefix(server.URL, "http://")
+	traces, err := otlptracehttp.New(ctx, otlptracehttp.WithEndpoint(endpoint), otlptracehttp.WithInsecure(),
+		otlptracehttp.WithCompression(otlptracehttp.NoCompression), otlptracehttp.WithURLPath("/v1/traces"))
+	require.NoError(t, err)
+	metrics, err := otlpmetrichttp.New(ctx, otlpmetrichttp.WithEndpoint(endpoint), otlpmetrichttp.WithInsecure(),
+		otlpmetrichttp.WithCompression(otlpmetrichttp.NoCompression), otlpmetrichttp.WithURLPath("/v1/metrics"))
+	if err != nil {
+		_ = traces.Shutdown(context.Background())
+	}
+	require.NoError(t, err)
+	provider, err := metry.New(
+		ctx,
+		metry.WithServiceName("semantic-consumer"),
+		metry.WithServiceVersion("fixture-v1"),
+		metry.WithEnvironment("fixture-env"),
+		metry.WithExporter(traces),
+		metry.WithMetricExporter(metrics),
+	)
+	if err != nil {
+		_ = traces.Shutdown(context.Background())
+		_ = metrics.Shutdown(context.Background())
+	}
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
+
+	return received, provider
 }

@@ -31,6 +31,9 @@ func (t *Tracker) RecordModelInteraction(
 		return ErrAdapterRequired
 	}
 
+	if limitsFrom(ctx)&noBodies != 0 {
+		return invalidObservation("adapter", "payload_prohibited")
+	}
 	payload, meta, err := adapter.ParseRequest(rawReq)
 	if err != nil {
 		return invalidObservation("adapter_request", "parse_failed")

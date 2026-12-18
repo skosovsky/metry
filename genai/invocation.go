@@ -110,6 +110,7 @@ func startAgent(
 	invocation AgentInvocation,
 	options RecordingOptions,
 ) (context.Context, *InvocationHandle, error) {
+	t = t.forContext(ctx)
 	if err := invocation.Locality.Validate(); err != nil {
 		return ctx, nil, err
 	}
@@ -165,6 +166,7 @@ func startWorkflow(
 	invocation WorkflowInvocation,
 	options RecordingOptions,
 ) (context.Context, *InvocationHandle, error) {
+	t = t.forContext(ctx)
 	if err := validateInvocation(
 		invocation.Name,
 		invocation.ID,

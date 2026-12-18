@@ -11,7 +11,7 @@ func referenceWithConfig(value string, cfg recorderConfig) string {
 	if len(value) > maxIdentityBytes {
 		return redactedPayloadText
 	}
-	if _, raw := cfg.PayloadPolicy().(rawPayloadPolicy); raw {
+	if cfg.rawReferences() {
 		return value
 	}
 	return fingerprintPayloadLabel(value)
@@ -19,7 +19,7 @@ func referenceWithConfig(value string, cfg recorderConfig) string {
 
 func toolNameWithConfig(value string, cfg recorderConfig) string {
 	name := normalizeToolName(value)
-	if _, raw := cfg.PayloadPolicy().(rawPayloadPolicy); raw {
+	if cfg.rawReferences() {
 		return name
 	}
 	for _, dimension := range cfg.profile.Dimensions {
@@ -39,7 +39,7 @@ func metadataWithConfig(key, value string, cfg recorderConfig) string {
 	if len(value) > maxIdentityBytes {
 		return redactedPayloadText
 	}
-	if _, raw := cfg.PayloadPolicy().(rawPayloadPolicy); raw {
+	if cfg.rawReferences() {
 		return value
 	}
 	for _, dimension := range cfg.profile.Dimensions {
@@ -48,6 +48,11 @@ func metadataWithConfig(key, value string, cfg recorderConfig) string {
 		}
 	}
 	if key == OperationName {
+		// A raw contract treats literal fingerprints as custom operations.
+		// Keep the finite standard names unambiguous in its restricted branch.
+		if _, raw := cfg.PayloadPolicy().(rawPayloadPolicy); raw && slices.Contains(protectedModelNames(), value) {
+			return value
+		}
 		for _, boundary := range Schema().Boundaries() {
 			if boundary.Operation == value {
 				return value

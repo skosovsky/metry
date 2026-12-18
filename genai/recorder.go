@@ -263,6 +263,7 @@ func (r trackerRecorder) RecordOperation(
 	result OperationResult,
 	attrs ...metry.Attribute,
 ) error {
+	r.tracker = r.tracker.forContext(ctx)
 	if r.tracker == nil {
 		return NoopRecorder().RecordOperation(ctx, op, result)
 	}
@@ -356,6 +357,7 @@ func (r trackerRecorder) StartTool(
 	call ToolCall,
 	opts ...ToolOption,
 ) (context.Context, *ToolHandle, error) {
+	r.tracker = r.tracker.forContext(ctx)
 	if r.tracker == nil {
 		return startTool(ctx, nil, call, opts...)
 	}
@@ -383,6 +385,7 @@ func (r trackerRecorder) StartAsync(
 	name string,
 	opts ...AsyncOption,
 ) (metry.AsyncHandle, error) {
+	r.tracker = r.tracker.forContext(ctx)
 	if r.tracker == nil {
 		return metry.NoopAsyncHandle(), nil
 	}
@@ -410,6 +413,7 @@ func (r trackerRecorder) RecordAsyncResult(
 	handle metry.AsyncHandle,
 	result AsyncResult,
 ) error {
+	r.tracker = r.tracker.forContext(ctx)
 	if r.tracker == nil {
 		return nil
 	}

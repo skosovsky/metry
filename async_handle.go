@@ -138,6 +138,7 @@ func (h AsyncHandle) IsValid() bool {
 type LinkedSpanOption = func(*linkedSpanConfig)
 
 type linkedSpanConfig struct {
+	filter   async.LinkedAttributeFilter
 	otelOpts []trace.SpanStartOption
 }
 
@@ -145,14 +146,19 @@ type linkedSpanConfig struct {
 func WithLinkedAttributes(attrs ...Attribute) LinkedSpanOption {
 	return func(c *linkedSpanConfig) {
 		kv := attributesToOTel(attrs)
+		if c.filter != nil {
+			for i, v := range kv {
+				kv[i] = c.filter(v)
+			}
+		}
 		if len(kv) > 0 {
 			c.otelOpts = append(c.otelOpts, trace.WithAttributes(kv...))
 		}
 	}
 }
 
-func linkedSpanOptionsToOTel(opts ...LinkedSpanOption) []trace.SpanStartOption {
-	var cfg linkedSpanConfig
+func linkedSpanOptionsToOTel(ctx context.Context, opts ...LinkedSpanOption) []trace.SpanStartOption {
+	cfg := linkedSpanConfig{filter: async.LinkedFilter(ctx), otelOpts: nil}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
@@ -181,7 +187,7 @@ func (h AsyncHandle) RecordLinkedSpan(
 	if provider.otelTracer == nil {
 		return ErrNilTracerProvider
 	}
-	otelOpts := linkedSpanOptionsToOTel(opts...)
+	otelOpts := linkedSpanOptionsToOTel(ctx, opts...)
 	tracer := provider.tracerProvider().Tracer(defaultAsyncTracerName)
 	_, span, err := async.StartLinkedSpan(ctx, tracer, h.h, name, otelOpts...)
 	if err != nil {

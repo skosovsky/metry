@@ -45,6 +45,7 @@ func (t *Tracker) StartHostSpan(
 	scope, name string,
 	opts ...trace.SpanStartOption,
 ) (context.Context, trace.Span, *SpanEnricher, error) {
+	t = t.forContext(ctx)
 	if t == nil || t.provider == nil {
 		return ctx, nil, nil, ErrProviderRequired
 	}

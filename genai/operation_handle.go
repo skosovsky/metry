@@ -75,6 +75,7 @@ func startOperation(
 	operation Operation,
 	options RecordingOptions,
 ) (context.Context, *OperationHandle, error) {
+	tracker = tracker.forContext(ctx)
 	if err := validateRecordingOptions(tracker, operation, options); err != nil {
 		return ctx, nil, err
 	}

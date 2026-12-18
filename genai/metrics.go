@@ -14,6 +14,7 @@ func (t *Tracker) RecordStreamingCompletion(
 	ctx context.Context,
 	event StreamingCompletion,
 ) error {
+	t = t.forContext(ctx)
 	timing := StreamTimings{TTFT: event.TTFT, FirstTokenPresent: event.FirstTokenPresent}
 	if err := validateStreamTimings(timing, event.TotalDuration); err != nil {
 		return err

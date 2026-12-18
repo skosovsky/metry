@@ -124,6 +124,7 @@ func (t *Tracker) RecordInteraction(
 	payload Payload,
 	usage Usage,
 ) error {
+	t = t.forContext(ctx)
 	status, class, outcomeErr := resolveModelOutcome(meta.Status, meta.ErrorType)
 	if outcomeErr != nil {
 		return outcomeErr

@@ -5,7 +5,10 @@ import (
 	"math"
 	"unicode/utf8"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"github.com/skosovsky/metry"
+	"github.com/skosovsky/metry/internal/async"
 	"github.com/skosovsky/metry/internal/genaiwire"
 )
 
@@ -17,6 +20,7 @@ func (t *Tracker) RecordAsyncFeedback(
 	feedbackText string,
 	opts ...LinkedSpanOption,
 ) error {
+	t = t.forContext(ctx)
 	spanContext, err := genaiwire.AsyncSpanContext(handle)
 	if err != nil {
 		return ErrInvalidAsyncHandle
@@ -29,6 +33,17 @@ func (t *Tracker) RecordAsyncFeedback(
 		return invalidObservation("feedback", "invalid_or_out_of_bounds")
 	}
 
+	if !t.cfg.rawReferences() {
+		ctx = async.WithLinkedAttributeFilter(ctx, func(v attribute.KeyValue) attribute.KeyValue {
+			if v.Key == OperationPurpose && v.Value.Type() == attribute.STRING {
+				return attribute.String(
+					OperationPurpose,
+					metadataWithConfig(OperationPurpose, v.Value.AsString(), t.cfg),
+				)
+			}
+			return v
+		})
+	}
 	spanOpts := append([]LinkedSpanOption{
 		metry.WithLinkedAttributes(metry.FloatAttribute(EvaluationScore, score)),
 	}, opts...)

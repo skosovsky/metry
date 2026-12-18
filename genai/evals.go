@@ -165,7 +165,8 @@ func (r *EvaluationRecorder) Record(ctx context.Context, evaluation Evaluation) 
 			trace.WithLinks(trace.Link{SpanContext: spanContext, Attributes: nil}),
 		)
 	}
-	attrs := r.attributes(evaluation)
+	local := EvaluationRecorder{tracker: r.tracker.forContext(ctx)}
+	attrs := local.attributes(evaluation)
 	options = append(options, trace.WithAttributes(attrs...))
 	_, span := r.tracker.tracer.Start(ctx, profileEvaluationOperation, options...)
 	defer span.End()

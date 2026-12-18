@@ -29,6 +29,7 @@ func startTool(
 	call ToolCall,
 	startOpts ...ToolOption,
 ) (context.Context, *ToolHandle, error) {
+	t = t.forContext(ctx)
 	if len(call.Name) > maxIdentityBytes || len(call.CallID) > maxIdentityBytes {
 		return ctx, nil, invalidObservation("tool", "input_bounds")
 	}
@@ -51,7 +52,11 @@ func startTool(
 		attribute.Key(ToolName).String(toolName),
 	}
 	if call.CallID != "" {
-		attrs = append(attrs, attribute.String(ToolCallID, referenceWithConfig(call.CallID, t.cfg)))
+		protected := referenceWithConfig(call.CallID, t.cfg)
+		attrs = append(attrs, attribute.String(ToolCallID, protected))
+		if t.cfg.limits&noRawReferences != 0 {
+			call.CallID = protected
+		}
 	}
 	var payloadErr error
 	if t.cfg.RecordPayloads() && call.Arguments != "" {

@@ -132,3 +132,69 @@ span with the expected parent, and nonempty request metrics. Reject url.query
 and the marker in names, attributes, events, links, status, logs and metrics
 after decoding the final payload. Repeat with the production formatter and
 routing, including error paths. Empty output proves nothing.
+
+## Request-local GenAI capture
+
+Use `genai.WithoutPayloads(ctx)` to suppress bodies, including the retrieval
+document list. Independently use `genai.WithoutRawReferences(ctx)` to protect GenAI
+application IDs, labels and names on spans. OTel trace IDs, span IDs and links
+are unaffected. The tool sanitizer receives a protected CallID in this mode. Linked feedback
+protects WithLinkedPurpose before sampling. Combine both for sensitive requests. The latter
+does not inspect identifiers embedded in free text or message bodies.
+Safe declared labels remain literal. On raw trackers, restricting references
+keeps the standard inference and embeddings operation names literal, even
+with an empty operation dimension. These identify the client instrument.
+Other undeclared operation names are fingerprinted. Hashing preserves equality, not anonymity.
+
+| Tracker | Local restriction | Messages, instructions, tool arguments/results, query, reasoning, feedback | Retrieval documents | Span references and labels |
+|---|---|---|---|---|
+| Off | none or references | absent | protected metadata | protected |
+| Off | bodies or both | absent | absent | protected |
+| Sanitizing policy | none or references | sanitized | protected metadata | protected |
+| Sanitizing policy | bodies or both | absent, zero sanitizer calls | absent | protected |
+| Raw policy | none | raw if enabled | raw references | raw |
+| Raw policy | bodies | absent | absent | raw |
+| Raw policy | references | unchanged | protected metadata | protected |
+| Raw policy | both | absent | absent | protected |
+
+Body permission also requires recording enabled. Without a local restriction,
+document references follow the configured reference policy even with body
+capture off. Counts, timing, outcome, scores and usage remain observable.
+Fact validation and bounds on retrieval, feedback and evaluation still apply.
+Disabled model and tool bodies skip body validation and sanitation. Errors supplied to an error classifier and
+host attributes are application inputs, never a safe channel for a body.
+For opaque BYOT inputs, `RecordModelInteraction` rejects a local body ban
+before invoking either parser. Extract facts in the application and pass them
+to `RecordOperation` or `RecordInteraction` instead. No automatic retry.
+
+Restrictions are additive local context values, absent from baggage, async
+tokens and trace snapshots. Apply them again on a restored context and on
+each independent async result, feedback or evaluation. Live handles and host
+span grants freeze the start policy. Starting a child cannot restrict a grant
+already issued to its parent. `Tracker.Contract()` describes the original
+configuration. No local operation can grant capture on a disabled tracker.
+Host-provided attributes, formatters, loggers, SDK processors and direct SDK
+calls can still expose data. Protect them separately.
+
+## Two local receivers
+
+[The synthetic invoice example](examples/genai_recorder/main.go) narrows one
+branch of a shared recorder. [The FromSDK experiment](examples/genai_recorder/receivers_test.go)
+uses synchronous SDK processors on the same completed observation. An internal
+receiver sees the host-formatted name, resource, scope, custom attributes, event
+and event detail, link attributes and status text. The second receiver builds a
+new value using only a fixed operation category and an error flag. The filter
+receives only the flag. A second internal snapshot verifies that projection
+does not change the original. The test also changes the projection after delivery.
+
+| Synthetic case | Internal spans | Restricted receipts | Private fields in restricted copy |
+|---|---:|---:|---:|
+| Allowed | 1 | 1 | 0 |
+| Filter error | 1 | 0 | 0 |
+| Filter panic | 1 | 0 | 0 |
+| NeverSample | 0 | 0 | 0 |
+
+The explicit projection preserves a useful classification on success and
+fails closed on refusal. Sampling drops the entire observation before either
+receiver. Keep this as an example. No deployment with two actual recipients
+has requested a platform integration. The test measures local copies only.
