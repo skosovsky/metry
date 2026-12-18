@@ -172,3 +172,11 @@ defer shutdown of the returned provider. For an application that already sets
 its own resource on tp and mp, use
 `metry.FromSDK(metry.SDKDependencies{TracerProvider: tp, MeterProvider: mp, Propagator: prop})`.
 Set the service name on the host resource and keep both shutdown calls in the host.
+
+## HTTP instrumentation migration
+
+WithHTTPSpanNameFormatter receives a query-free view before and after routing.
+Use Pattern for a bounded route name. Read query values and forms only in
+the application handler. See [HTTP query boundary](PRIVACY.md#http-query-boundary)
+for the receiver checks. Repeat them on every independently installed
+otelhttp.NewHandler. Upgrading metry alone leaves those handlers unchanged.

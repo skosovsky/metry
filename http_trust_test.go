@@ -44,19 +44,26 @@ func TestHTTPTrust_RealTransportBaggageSamplingAndLogs(t *testing.T) {
 			var logs bytes.Buffer
 			logger := slog.New(metry.ContextHandler{Handler: slog.NewJSONHandler(&logs, nil)})
 			observed := make(chan trace.SpanContext, 1)
+			queries := make(chan string, 1)
 			scopes := make(chan bool, 1)
 			server := httptest.NewServer(
 				metry.HTTPHandler(provider, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					sc := trace.SpanContextFromContext(r.Context())
 					logger.InfoContext(r.Context(), "server-observed")
 					_, scope := genai.ScopeFromContext(r.Context())
+					queries <- r.URL.Query().Get("q")
 					observed <- sc
 					scopes <- scope
 					w.WriteHeader(http.StatusNoContent)
 				}), "trust-http"),
 			)
 			t.Cleanup(server.Close)
-			request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, nil)
+			request, err := http.NewRequestWithContext(
+				context.Background(),
+				http.MethodGet,
+				server.URL+"/start?q=AUDIT_MARKER",
+				nil,
+			)
 			require.NoError(t, err)
 			otelprop.TraceContext{}.Inject(
 				trace.ContextWithRemoteSpanContext(context.Background(), parent),
@@ -75,7 +82,13 @@ func TestHTTPTrust_RealTransportBaggageSamplingAndLogs(t *testing.T) {
 			require.True(t, sc.IsValid())
 			require.False(t, <-scopes)
 			assertTrustRecord(t, logs.Bytes(), sc, tc.allow)
+			require.Equal(t, "AUDIT_MARKER", <-queries)
+			require.NotContains(t, logs.String(), "AUDIT_MARKER")
+			require.NotContains(t, logs.String(), "url.query")
 			spans := exporter.GetSpans()
+			for _, span := range spans {
+				assertHTTPQueryAbsent(t, span)
+			}
 			if tc.reject {
 				require.NotEqual(t, parent.TraceID(), sc.TraceID())
 				require.True(t, sc.IsSampled())

@@ -17,7 +17,7 @@ with the host. Direct host SDK writes and framework error logs are host-owned.
 | Exception message, stacktrace, trace status, slog err/panic | The same processed diagnostic result reaches every library-owned sink | Sanitation precedes fanout; exporter-side masking is not the library privacy mechanism |
 | Security reason | Same diagnostic policy; suppressed by default | Action/validator/code/severity are host-supplied bounded machine metadata, not content-scanned text |
 | Local Enrich span/log fields | Trusted local typed values copied into context | Host must choose safe values; local logging permission does not imply network permission |
-| HTTP URL/path, route and user-agent attributes | Upstream HTTP instrumentation behavior; these ordinary request fields do not pass through diagnostic.Policy | Host must choose safe routes/formatters and review/redact request metadata; default panic/error sanitation does not sanitize every HTTP attribute |
+| HTTP path, route and user-agent attributes | Upstream HTTP instrumentation behavior; these ordinary request fields do not pass through diagnostic.Policy | Host must choose safe routes/formatters and review/redact request metadata; default panic/error sanitation does not sanitize every HTTP attribute |
 | Inbound baggage and GenAI scope | No imported trust by default; explicit ingress key allowlist | A typed marker or manual OTel baggage is not evidence of trusted local origin |
 | GenAI WithScope defaults | Stored privately without span/log/baggage writes; each tracker applies metadata policy at emission | Local trust does not grant raw export; explicit Meta wins over defaults |
 | Outbound baggage | No business keys by default; explicit egress allowlist | Trace acceptance/rejection is independent of business baggage permissions |
@@ -110,3 +110,25 @@ There is no authentication, authorization, token cryptography, moderation,
 validator execution, durable audit store or framework-specific policy engine.
 
 Host-owned usage/outcome/evaluation mapping and portable consumer gates: [integration mapping](genai/INTEGRATION_MAPPING.md).
+
+## HTTP query boundary
+
+HTTPHandler gives the application its complete URL, original RequestURI, form
+state and instrumented body and context. Only the instrumentation view omits
+the query, even for an empty trailing question mark. WithHTTPSpanNameFormatter
+now receives a separate view on both initial and post-routing calls. Use
+operation, method and Pattern. The post-routing call preserves PathValue
+for matched wildcards. Treat path values as application data. RequestURI ends before the question mark,
+RawQuery and ForceQuery are cleared, and the formatter has no body, replay
+function or parsed forms. Do not depend on formatter mutations reaching next.
+The wrapper never stores the original request in the formatter context.
+
+This guarantee covers automatic query collection. Review paths, patterns,
+headers, application context values, custom log fields, explicit diagnostics
+and other middleware independently. Direct otelhttp.NewHandler users must
+protect their own boundary. Test each final receiver with GET
+`/start?q=AUDIT_MARKER` under sampling. Require the value in next, a server
+span with the expected parent, and nonempty request metrics. Reject url.query
+and the marker in names, attributes, events, links, status, logs and metrics
+after decoding the final payload. Repeat with the production formatter and
+routing, including error paths. Empty output proves nothing.
