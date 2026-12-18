@@ -68,3 +68,9 @@ configuration. Fixtures use local file transport. The release script permits HTT
 with `METRY_TEST_BASH=/bin/bash GOWORK=off go test -race -count=1 -run '^TestRelease' ./scripts`.
 Performance measurements, fuzz campaigns and live tests remain separate. Historical
 reports keep their original commands. See [release runbook](release/runbook.md).
+
+On a tag checkout without the release file proxy, the integration test
+rebuilds local archives from the Git index. CI can add checksums during
+`go mod download all`. Only the indexed manifests and sums identify the tag.
+During preparation of a release, a missing archive in the first file proxy
+fails the check, including with a pipe-separated proxy chain.

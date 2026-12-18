@@ -8,5 +8,5 @@ func TestLivePublishedBaseline(t *testing.T) {
 	// Arrange. This version and its fixtures are one immutable unit.
 	env := consumerEnvironment(t, "")
 	// Act / Assert.
-	consumeMapping(t, env, "v0.10.2")
+	consumeMapping(t, env, publishedVersion, "")
 }

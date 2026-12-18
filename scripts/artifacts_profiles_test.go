@@ -19,6 +19,7 @@ import (
 
 const (
 	libraryPath      = "github.com/skosovsky/metry"
+	publishedVersion = "v0.10.2"
 	candidateVersion = "v0.11.0"
 )
 
@@ -109,6 +110,20 @@ func modulePaths() []string {
 
 func fileProxy(dir string) string {
 	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(dir)}).String()
+}
+
+// The Go proxy chain accepts both delimiters. Never let a failed local
+// lookup for an unpublished module fall through to any later source.
+func candidateSource(t *testing.T, sources string) string {
+	t.Helper()
+	if n := strings.IndexAny(sources, ",|"); n >= 0 {
+		sources = sources[:n]
+	}
+	first := strings.TrimSpace(sources)
+	if !strings.HasPrefix(first, "file:///") {
+		t.Fatal("local candidate proxy required")
+	}
+	return first
 }
 
 func consumerEnvironment(t *testing.T, proxy string) []string {
@@ -223,7 +238,7 @@ func checkGraph(graph, version string) error {
 	return nil
 }
 
-func consumeMapping(t *testing.T, env []string, version string) {
+func consumeMapping(t *testing.T, env []string, version, source string) {
 	paths := modulePaths()
 	t.Helper()
 	dir := t.TempDir()
@@ -231,7 +246,7 @@ func consumeMapping(t *testing.T, env []string, version string) {
 	for _, path := range paths {
 		command(t, dir, env, "go", "mod", "edit", "-require="+path+"@"+version)
 	}
-	root := downloadProfile(t, dir, env, version)
+	root := downloadProfile(t, dir, env, version, source)
 	entries, err := filepath.Glob(filepath.Join(root, "examples/observation_mapping/*.go"))
 	if err != nil || len(entries) == 0 {
 		t.Fatalf("mapping fixtures: %v", err)
@@ -268,17 +283,13 @@ func cachedProxy(t *testing.T) string {
 	return fileProxy(filepath.Join(cache, "cache/download"))
 }
 
-func downloadProfile(t *testing.T, dir string, env []string, version string) string {
+func downloadProfile(t *testing.T, dir string, env []string, version, source string) string {
 	t.Helper()
 	local := append([]string(nil), env...)
-	if version == candidateVersion {
+	if version != publishedVersion {
 		for _, v := range env {
 			if sources, ok := strings.CutPrefix(v, "GOPROXY="); ok {
-				first, _, _ := strings.Cut(sources, ",")
-				if !strings.HasPrefix(first, "file://") {
-					t.Fatal("local candidate proxy required")
-				}
-				local = append(local, "GOPROXY="+first)
+				local = append(local, "GOPROXY="+candidateSource(t, sources))
 			}
 		}
 	}
@@ -297,7 +308,7 @@ func downloadProfile(t *testing.T, dir string, env []string, version string) str
 		if m.Sum == "" || m.GoModSum == "" || !bytes.Equal(read(t, m.GoMod), read(t, filepath.Join(m.Dir, "go.mod"))) {
 			t.Fatal("missing checksums or manifest mismatch", path)
 		}
-		validateArchive(t, path, version, m.Dir)
+		validateArchive(t, path, version, m.Dir, source)
 		t.Log(path, version, m.Sum, m.GoModSum)
 		if path == libraryPath {
 			root = m.Dir
@@ -306,7 +317,7 @@ func downloadProfile(t *testing.T, dir string, env []string, version string) str
 	return root
 }
 
-func validateArchive(t *testing.T, path, version, base string) {
+func validateArchive(t *testing.T, path, version, base, source string) {
 	t.Helper()
 	manifest := manifestFor(t, filepath.Join(base, "go.mod"))
 	if manifest.Module.Mod.Path != path || len(manifest.Replace) > 0 {
@@ -327,13 +338,11 @@ func validateArchive(t *testing.T, path, version, base string) {
 	if !hasRoot {
 		t.Fatal("missing root dependency", path)
 	}
-	if version == candidateVersion {
-		source := filepath.Join(repoRoot(t), strings.TrimPrefix(path, libraryPath))
-		if len(manifestFor(t, filepath.Join(source, "go.mod")).Replace) == 0 {
-			for _, file := range []string{"go.mod", "go.sum"} {
-				if !bytes.Equal(read(t, filepath.Join(source, file)), read(t, filepath.Join(base, file))) {
-					t.Fatal("candidate metadata changed", path, file)
-				}
+	if version != publishedVersion {
+		moduleDir := filepath.Join(source, strings.TrimPrefix(path, libraryPath))
+		for _, file := range []string{"go.mod", "go.sum"} {
+			if !bytes.Equal(read(t, filepath.Join(moduleDir, file)), read(t, filepath.Join(base, file))) {
+				t.Fatal("candidate metadata changed", path, file)
 			}
 		}
 	}
