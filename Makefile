@@ -1,66 +1,57 @@
 export GOWORK := off
-MODULES := $(sort $(patsubst ./%,%,$(shell find . -type d \( -name '.*' ! -name '.' -o -name vendor \) -prune -o -type f -name go.mod -exec dirname {} \;)))
+# Keep partial find output out of both verification and the release inventory.
+define discover_modules
+paths=$$(find . -type d \( -name '.*' ! -name '.' -o -name vendor \) -prune -o -name go.mod -print) && \
+	printf '%s\n' "$$paths" | while IFS= read -r path; do \
+		test -f "$$path" && test ! -L "$$path" || exit 1; \
+		case "$$path" in ./go.mod) echo . ;; \
+			./*/go.mod) dir=$${path%/go.mod}; dir=$${dir#./}; \
+				case "$$dir" in *[!A-Za-z0-9_/-]*) exit 1 ;; esac; printf '%s\n' "$$dir" ;; \
+			*) exit 1 ;; esac; \
+	done || echo :error:
+endef
+discovered := $(shell $(discover_modules))
+ifneq ($(filter :error:,$(discovered)),)
+$(error module discovery failed)
+endif
+ifeq ($(filter .,$(discovered)),)
+$(error module discovery failed to find root)
+endif
+MODULES := $(sort $(discovered))
 
 .PHONY: test test-integration test-e2e test-live cover bench fuzz
-.PHONY: lint fix modules
-.PHONY: release-patch release-break release-inspect release-resume release-finish
+.PHONY: lint fix modules vuln release-abandon
+.PHONY: release-patch release release-inspect release-resume release-finish
 
-# Run fresh unit tests with the race detector.
-test:
-	@for module in $(MODULES); do \
-		printf '\n[test] %s\n' "$$module"; \
-		(cd "$$module" && go test -race -count=1 ./...) || exit $$?; \
+test test-integration test-e2e test-live:
+	@case "$@" in \
+	  test) tag='' prefix='' ;; test-integration) tag=integration prefix=TestIntegration ;; \
+	  test-e2e) tag=e2e prefix=TestE2E ;; test-live) tag=live prefix=TestLive ;; \
+	esac; \
+	for module in $(MODULES); do \
+		echo "[$@] $$module"; \
+		(cd "$$module" && python3 "$(CURDIR)/scripts/profile.py" "$$tag" "$$prefix") || exit $$?; \
 	done
 
-# Run integration tests (integration tag, TestIntegration prefix).
-test-integration:
-	@for module in $(MODULES); do \
-		printf '\n[integration] %s\n' "$$module"; \
-		(cd "$$module" && go test -race -count=1 -timeout=30m -tags=integration -run='^TestIntegration' ./...) || exit $$?; \
-	done
+vuln:
+	@go version -m "$$(command -v govulncheck)" | awk '$$1=="mod" && $$2=="golang.org/x/vuln" && $$3=="v1.8.0"{ok=1} END{exit !ok}'
+	@report=$$(govulncheck -db https://vuln.go.dev -version) || exit $$?; \
+	printf '%s\n' "$$report"; \
+	printf '%s\n' "$$report" | grep -q '^DB updated: [0-9]' || { echo 'Database timestamp unavailable' >&2; exit 1; }; \
+	status=0; \
+	for module in $(MODULES); do \
+		echo "[vuln] $$module"; \
+		(cd "$$module" && govulncheck -db https://vuln.go.dev ./...) || status=$$?; \
+	done; exit $$status
 
-# Run end-to-end tests (e2e tag, TestE2E prefix).
-test-e2e:
-	@for module in $(MODULES); do \
-		printf '\n[e2e] %s\n' "$$module"; \
-		(cd "$$module" && go test -race -count=1 -timeout=30m -tags=e2e -run='^TestE2E' ./...) || exit $$?; \
-	done
+release-abandon:
+	@./scripts/release.sh abandon
 
-# Run live-provider tests; may incur API charges.
-test-live:
+# Discover names for every profile and verify results in each module.
+cover bench fuzz:
 	@for module in $(MODULES); do \
-		printf '\n[live] %s\n' "$$module"; \
-		(cd "$$module" && go test -race -count=1 -tags=live -run='^TestLive' ./...) || exit $$?; \
-	done
-
-# Write coverage.out and print coverage for each module.
-cover:
-	@for module in $(MODULES); do \
-		printf '\n[cover] %s\n' "$$module"; \
-		(cd "$$module" && go test -count=1 -coverprofile=coverage.out ./... && go tool cover -func=coverage.out) || exit $$?; \
-	done
-
-# Run benchmarks with allocation statistics.
-bench:
-	@for module in $(MODULES); do \
-		printf '\n[bench] %s\n' "$$module"; \
-		(cd "$$module" && go test -run='^$$' -bench=. -benchmem ./...) || exit $$?; \
-	done
-
-# Fuzz each discovered target for 30 seconds.
-fuzz:
-	@for module in $(MODULES); do \
-		printf '\n[fuzz] %s\n' "$$module"; \
-		(cd "$$module" || exit $$?; \
-			packages=$$(go list -tags=fuzz ./...) || exit $$?; \
-			for package in $$packages; do \
-				names=$$(go test -tags=fuzz -list='^Fuzz' "$$package") || exit $$?; \
-				printf '%s\n' "$$names" | while IFS= read -r name; do \
-					case "$$name" in Fuzz*) ;; *) continue;; esac; \
-					case "$$name" in *[[:space:]]*) continue;; esac; \
-					go test -tags=fuzz -run='^$$' -fuzz="^$${name}$$" -fuzztime=30s -timeout=90s "$$package" || exit $$?; \
-				done || exit $$?; \
-			done) || exit $$?; \
+		echo "[$@] $$module"; \
+		(cd "$$module" && python3 "$(CURDIR)/scripts/profile.py" "$@" "") || exit $$?; \
 	done
 
 # Check formatting and lint without modifying files.
@@ -87,7 +78,7 @@ release-patch:
 	@./scripts/release.sh patch '$(RELEASE_SOURCE)'
 
 # Prepare a breaking release; v2+ requires an import-path migration.
-release-break:
+release:
 	@./scripts/release.sh break '$(RELEASE_SOURCE)'
 
 # Inspect the saved release and remote refs.

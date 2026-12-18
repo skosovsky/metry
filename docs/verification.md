@@ -4,7 +4,7 @@ The infrastructure follows ragy commit `91e3ff2cdc87c49b5ad9d1cf0afa23d35832521e
 Make calls Go and golangci-lint directly. Modules are discovered from `go.mod`,
 excluding hidden directories and vendor. Every command uses `GOWORK=off`.
 All discovered modules are tested and published, including `integration/otlp`.
-There is no separate release inventory, aggregate runner or generated configuration.
+scripts/profile.py compares tagged discovery with ordinary Go tests, reports exclusions and emits JSON events including skip reasons. A new tagged test outside its prefix fails the run.
 
 | Command | Scope |
 |---|---|
@@ -14,14 +14,16 @@ There is no separate release inventory, aggregate runner or generated configurat
 | `make test-integration` | `integration` tag and `TestIntegration` prefix. |
 | `make test-e2e` | `e2e` tag and `TestE2E` prefix. |
 | `make test-live` | `live` tag and `TestLive` prefix; external services or published artifacts. |
+| `make vuln` | govulncheck v1.8.0, public database version and findings per module. |
 | `make fix` | Go fixes, formatting and automatic lint fixes; modifies files. |
-| `make cover` | Per-module `coverage.out` and coverage report. |
+| `make cover` | Temporary per-module profile and coverage report. |
 | `make bench` | Benchmarks with allocation statistics. |
 | `make fuzz` | Every discovered fuzz target separately, 30 seconds per target. |
 
 Both the build tag and function prefix are required for profile tests. A module
 without tests for a profile executes none; the repository's integration and e2e
-profiles contain real scenarios. Tool failures propagate immediately.
+profiles contain real scenarios. A selected test that skips blocks release.
+A package with no selected tests is listed separately. Tool failures propagate immediately.
 
 Integration covers real loopback OTLP HTTP and gRPC transports, GenAI SDK
 composition, runnable examples and candidate artifacts. Candidate tests construct
@@ -35,27 +37,25 @@ paths are exempted. This validates source artifacts, not a production publicatio
 E2E covers producer/worker trace snapshot flows, propagation, async feedback,
 evaluations, GenAI scope and metrics. Ordinary tests retain lower-level validation,
 concurrency, privacy and mapping contracts. `scripts/` contains Go Make/release
-regressions in the existing root module, not an executable runner.
+regressions in the existing root module.
 
 Live includes a public-module consumer baseline pinned to `v0.10.0` by default.
-`METRY_PUBLISHED_VERSION` explicitly selects another version. This baseline is
-historical evidence, not a gate for the current candidate; v0.10.0 did not publish
-the OTLP fixture module. No paid provider test is currently implemented.
+`METRY_PUBLISHED_VERSION` explicitly selects another version. The live run is mandatory for release. It checks historical artifacts only.
+The OTLP fixture module was absent in v0.10.0. No paid provider test is currently implemented.
 
 Prerequisites are Bash, Git, Make, Go, golangci-lint, a C toolchain for race tests,
 loopback networking and public Go module proxy/checksum access. Missing selected
-prerequisites fail tests; no prerequisite-based skip is used. No PDF runtime,
-Python, observability credentials or external collector is required. Docker is
+prerequisites fail tests; no prerequisite-based skip is used. Python 3.10+ is required. No PDF runtime, observability credentials or external collector is required. Docker is
 needed only to reproduce the Linux checks from macOS.
 
 CI pins Go 1.27.2 and golangci-lint 2.14.0, downloads dependencies for every discovered
 module, caches all module sums and runs lint, unit, integration and e2e sequentially.
-Make uses PATH tools; it does not install or validate tool versions. CI checks main,
+Make uses PATH tools and verifies govulncheck v1.8.0 and the database timestamp. CI checks main,
 main pull requests and root `v*` tags with read-only permissions and no persisted
 Git credentials.
 
 Release regressions use disposable local bare repositories and isolate user Git
-configuration; only file transport is permitted. Run another Bash implementation
+configuration. Fixtures use local file transport. The release script permits HTTPS and file. Run another Bash implementation
 with `METRY_TEST_BASH=/bin/bash GOWORK=off go test -race -count=1 -run '^TestRelease' ./scripts`.
 Performance measurements, fuzz campaigns and live tests remain separate. Historical
 reports keep their original commands. See [release runbook](release/runbook.md).
