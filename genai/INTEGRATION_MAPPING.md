@@ -170,3 +170,34 @@ No compatibility wrapper or second recording path is introduced.
 
 The source artifact gate must pass against the current contract; historical published
 baselines are separate evidence and expectations are not relaxed.
+
+## Pricing physical attempts before Finish
+
+In [the host example](../examples/observation_mapping/pricing.go), validate
+the usage first. Preserve a reported price, including a known zero. For a
+missing price only, use the host's matching tariff when currency, reference
+and all billable quantities are known. The example text rule requires a
+proven partition of inclusive input into ordinary and cache-read tokens
+and inclusive output. Reasoning is already in output. Overlapping caches
+or incomplete evidence cannot establish a partition. Character billing
+requires a separate character count, never a token conversion.
+An estimate has SourceEstimated, Currency and PriceReference. Reject
+invalid final measurements with Usage.Validate before committing anything.
+Use configured currencies. An invalid reported price is an error, never
+permission to replace it with a guess.
+
+Count each physical attempt once as reported, estimated or unknown, even
+on cancellation. On a dashboard use increases for the same window and
+service of app_attempt_prices_total grouped by category. Display
+(reported + estimated) / (reported + estimated + unknown) with no data
+for a zero denominator. A reported zero counts as known. Display increases
+of metry.gen_ai.cost separately by metry.gen_ai.cost.currency and
+metry.usage.source. Keep tariff references out of labels. Neither this
+coverage nor sampled spans establish the bill. Reconcile charges in the
+owner's accounting system.
+
+Share RunID and OperationID across attempts and give each its own AttemptID
+and IdentityAttempt. Logical summaries add no cost. Record host-observed
+wait seconds and bounded reason separately from provider time. Overlapping
+attempts without a reported wait have unknown delay. Never derive it by
+subtracting durations. The host owns retry policy, scheduling and prices.
