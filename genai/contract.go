@@ -121,3 +121,8 @@ func (c Contract) payloadChannel(name string) (PayloadChannel, bool) {
 	}
 	return PayloadChannel{}, false
 }
+
+// EvaluationNames returns the extra public evaluation names, excluding built-ins.
+func (c Contract) EvaluationNames() []EvaluationMetric {
+	return slices.Clone(c.profile.EvaluationNames)
+}

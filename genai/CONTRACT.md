@@ -189,3 +189,27 @@ already issued to its parent. `Tracker.Contract()` describes the original
 configuration. No local operation can grant capture on a disabled tracker.
 Host-provided attributes, formatters, loggers, SDK processors and direct SDK
 calls can still expose data. Protect them separately.
+
+## Evaluation names and delivery
+
+`Profile.EvaluationNames` is a list of up to 128 additional public
+`EvaluationMetric` names, each matching `^[a-z][a-z0-9_]{0,79}$`.
+Duplicates and redeclaring the four built-ins (faithfulness, answer_relevance,
+context_precision, hallucination_index) are errors. WithProfile snapshots
+the list. Profile.Validate, NewContract and tracker construction reject
+invalid lists before instrument creation. Contract.EvaluationNames returns
+a detached copy of the additions in declaration order. No evaluation name
+is a metric dimension. In both root attributes and the result event,
+built-ins and declared names are literal. Other names follow the reference
+policy (fingerprinted by default). Listing a name grants no access to
+reasoning, other fields or raw mode. Only declare public constants.
+
+[GenAI v0.1.0](testdata/semconv/model/gen-ai/events.yaml) recommends parenting
+the event to the evaluated operation when possible or using
+`gen_ai.response.id` when the span ID is unavailable. Delayed evaluations
+here are a deliberate deviation. Each Record starts a separate root with
+the event and at most one Link to a valid target, including an unsampled one.
+The target remains unchanged. A Link supplies neither parentage nor a
+response ID. This API has no response ID field and never invents one.
+ObservationID belongs to the host. Replays may create multiple spans or
+none. Record provides no delivery receipt, deduplication, storage or upsert.

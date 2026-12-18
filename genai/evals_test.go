@@ -25,6 +25,8 @@ func TestEvaluationInvalidFormsRejectBeforeExportIncludingNoop(t *testing.T) {
 	tracker, provider, exporter := newTestTracker(t)
 	zero, nan, infinity := 0.0, math.NaN(), math.Inf(1)
 	invalid := []Evaluation{
+		{Metric: EvaluationFaithfulness, Status: EvaluationSucceeded, Score: &zero},
+		{ObservationID: "secret", Metric: EvaluationFaithfulness, Status: EvaluationSkipped, Score: &zero},
 		{},
 		{ObservationID: "secret", Metric: EvaluationFaithfulness, Status: EvaluationSucceeded},
 		{

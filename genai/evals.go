@@ -3,6 +3,7 @@ package genai
 import (
 	"context"
 	"math"
+	"slices"
 	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -213,11 +214,18 @@ func (r *EvaluationRecorder) attributes(e Evaluation) []attribute.KeyValue {
 }
 
 func evaluationMetricWithConfig(metric EvaluationMetric, cfg recorderConfig) string {
+	if builtinEvaluation(metric) || slices.Contains(cfg.profile.EvaluationNames, metric) {
+		return string(metric)
+	}
+	return referenceWithConfig(string(metric), cfg)
+}
+
+func builtinEvaluation(metric EvaluationMetric) bool {
 	switch metric {
 	case EvaluationFaithfulness, EvaluationAnswerRelevance, EvaluationContextPrecision, EvaluationHallucinationIndex:
-		return string(metric)
+		return true
 	default:
-		return metadataWithConfig(EvaluationMetricName, string(metric), cfg)
+		return false
 	}
 }
 

@@ -1,6 +1,9 @@
 package genai
 
-import "slices"
+import (
+	"regexp"
+	"slices"
+)
 
 const (
 	// InstrumentationProfileID identifies the supported metry observation schema.
@@ -75,6 +78,7 @@ type Profile struct {
 	AllowRaw        bool
 	SeriesBudget    int
 	Dimensions      []Dimension
+	EvaluationNames []EvaluationMetric
 }
 
 // DefaultProfile returns detached runtime settings for the fixed schema.
@@ -83,6 +87,7 @@ func DefaultProfile() Profile {
 		PayloadPolicyID: profileRedactPolicy,
 		AllowRaw:        false,
 		SeriesBudget:    defaultSeriesBudget,
+		EvaluationNames: nil,
 		Dimensions: []Dimension{
 			{Key: ProviderName, Values: nil},
 			{
@@ -136,6 +141,9 @@ func (p Profile) Validate() error {
 	}
 	if len(p.Dimensions) > maxProfileEntries {
 		return invalidObservation("profile", "too_large")
+	}
+	if err := validateEvaluationNames(p.EvaluationNames); err != nil {
+		return err
 	}
 	if err := validateDimensions(p.Dimensions); err != nil {
 		return err
@@ -200,6 +208,7 @@ func isMetricDimension(key string) bool {
 }
 
 func cloneProfile(profile Profile) Profile {
+	profile.EvaluationNames = slices.Clone(profile.EvaluationNames)
 	profile.Dimensions = slices.Clone(profile.Dimensions)
 	for index := range profile.Dimensions {
 		profile.Dimensions[index].Values = slices.Clone(profile.Dimensions[index].Values)
@@ -241,4 +250,21 @@ func (p Profile) ambiguousOperation() bool {
 		}
 	}
 	return false
+}
+
+var evaluationNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,79}$`)
+
+func validateEvaluationNames(names []EvaluationMetric) error {
+	if len(names) > maxProfileEntries {
+		return invalidObservation("evaluation_names", "too_large")
+	}
+	seen := make(map[EvaluationMetric]bool, len(names))
+	for _, name := range names {
+		if seen[name] || builtinEvaluation(name) || len(name) > maxProfileLabelBytes ||
+			!evaluationNamePattern.MatchString(string(name)) {
+			return invalidObservation("evaluation_names", "invalid_or_duplicate")
+		}
+		seen[name] = true
+	}
+	return nil
 }
