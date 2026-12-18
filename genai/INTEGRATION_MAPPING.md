@@ -201,3 +201,48 @@ and IdentityAttempt. Logical summaries add no cost. Record host-observed
 wait seconds and bounded reason separately from provider time. Overlapping
 attempts without a reported wait have unknown delay. Never derive it by
 subtracting durations. The host owns retry policy, scheduling and prices.
+
+## Host experiments and decision criteria
+
+1. [Incident review](../examples/host_evidence/case_test.go). A TraceSnapshot
+   carries context only. An approved synthetic question, reference, reporting
+   period, P&L revision, grader version and sealed dataset revision come from
+   the host. Missing authorization, input or reference keeps an item in review.
+   Store the revision, trial and verdict outside tracing. Compare enabled
+   and disabled tracing. Only two repeatable permitted production cases
+   with a reference source would justify revisiting automation. The host
+   and evaly own datasets, execution, storage and migration.
+2. [Ranking](../examples/host_evidence/rank_test.go). Two local adapters map
+   distinct types onto ordered retrieval documents. Host positions are one-based.
+   Only an explicitly complete response proves removal. Missing items in
+   partial responses remain unknown. Reject duplicate identities, duplicate
+   selections and invalid indexes before recording. Do not export document
+   text. The host or ragy owns the ranking. Reconsider a public type only
+   after two independent real rankers agree on completeness guarantees
+   and cannot represent them with current fields.
+3. [Instruction use](../examples/agent_workflow/instruction_test.go).
+   The host owns the version list, access and loading. Set PromptIdentity
+   only when a successfully loaded version is used. Carry trace context,
+   protected references and links across branches and resumption, without
+   retaining text. Require a demonstrated missing distinction before
+   proposing an additional contract.
+
+Run `go test -v ./examples/host_evidence ./examples/agent_workflow`.
+These are offline fixtures with no export of real incidents.
+
+### Observations and decisions
+
+| Fixture | Measured outcome | Expand metry now? |
+|---|---|---|
+| Same approved synthetic profit question for Q1 (P&L pl-v1) and Q2 (pl-v2), integer grader exact-int-v1 | Distinct CaseID and target per period. Controls with Q1/pl-v2 distinguish changes to period alone and version alone, including the protected wire references for the two Q1 versions. Scores 1 and 0. The same dataset revision, two trial IDs and verdicts round-trip with AlwaysSample, NeverSample and the no-op recorder (2/0/0 spans). An incomplete association fails before export. Restoring a snapshot does not restore the input. | No. No two authorized repeatable real cases with verified references were established. |
+| Two result types, ordered A, B, C | Complete C (0.9), A (0) gives 3→1, 1→2 and B excluded. Partial C leaves both others unknown. Protected document fields use 185 and 94 bytes respectively. With a 256-byte budget the three-item control exports only two documents and a truncation flag while retaining the host count of three. | No. Both adapters are synthetic. Never infer completeness from a bounded export. |
+| Two available instructions, only v2 used | Seven spans including the model, its tool, the other branch, join, workflow, linked resumption and late evaluation. Only the model carries the protected v2 identity. Failed load exports zero spans. | No. The existing identity and links express the tested distinction. |
+
+The separate upstream control was the unmodified Example_evalyPromptyRun
+in its published graph (evaly v0.4.3, prompty v0.17.3, metry v0.10.2).
+Its synthetic addition case restored an identical experiment revision,
+the same trial ID (quickstart/addition/0/0) and a passing verdict without
+requiring trace export. The local P&L fixture compares the preservation
+of these facts, not equality of unrelated IDs. Its revision identifies
+the dataset. The upstream revision identifies a saved run. No production
+dataset, external service, trace dump or migration is part of the fixtures.
