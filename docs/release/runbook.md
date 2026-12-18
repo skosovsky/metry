@@ -1,5 +1,7 @@
 # Shell release
 
+[Upgrading from v0.10.2 to v0.11.0](../releases/v0.11.0/NOTICE.md) covers API changes, module versions, data checks and rollback.
+
 Use Bash 3.2+, Python 3.10+, Git with `show-ref --exists`, Make, Go and golangci-lint. Install
 govulncheck with the selected Go toolchain in a temporary bin directory.
 Keep the same shell through verification and publication.

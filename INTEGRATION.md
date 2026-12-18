@@ -1,5 +1,7 @@
 # OTel integration contract
 
+[Upgrading from v0.10.2 to v0.11.0](docs/releases/v0.11.0/NOTICE.md) covers API changes, module versions, data checks and rollback.
+
 `metry.New(ctx, opts...)` creates and owns its SDK pipeline. `WithExporter` accepts
 `sdktrace.SpanExporter`; `WithMetricExporter` accepts `sdkmetric.Exporter`;
 `WithSampler` accepts `sdktrace.Sampler`. There are no opaque exporter/sampler

@@ -13,7 +13,7 @@ go get github.com/skosovsky/metry
 go get github.com/skosovsky/metry/middleware/grpc
 ```
 
-Use matching versions of `metry` and `metry/middleware/grpc` after the provider API break.
+Use matching versions of the root and optional modules. [Upgrading from v0.10.2 to v0.11.0](docs/releases/v0.11.0/NOTICE.md) covers API changes, module versions, data checks and rollback.
 
 Current consumer contracts: [SDK ownership and concurrency](INTEGRATION.md),
 [privacy boundaries](PRIVACY.md), [GenAI semantics and schema version](genai/SEMANTICS.md),

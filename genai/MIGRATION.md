@@ -1,6 +1,9 @@
 # Instrumentation contract migration
 
-This is a clear break. There are no scalar-usage wrappers or legacy evaluation
+[Upgrading from v0.10.2 to v0.11.0](../docs/releases/v0.11.0/NOTICE.md) covers API changes, module versions, data checks and rollback.
+
+The sections below also cover earlier releases. For this upgrade, use the
+[cutover instructions and queries](#v0110-cutover) with the release notice. There are no scalar-usage wrappers or legacy evaluation
 entry points. Host adapters must translate their own types at the composition
 root; metry does not own execution, retry decisions, storage or pricing.
 
@@ -317,6 +320,11 @@ Host attributes still require host-owned sanitation. Operation outcome, provider
 outcome and domain success remain separate; see [mapping](INTEGRATION_MAPPING.md).
 
 ## v0.11.0 cutover
+
+The host serializing a text ContentPart must accept an absent response
+field. Previously a nil Response serialized as null. Preserve an actual
+response on tool_call_response. Reject duplicate JSON keys before mapping.
+Never use the last value to repair ambiguous historical input.
 
 Replace OperationDurationMetricName with InferenceDurationMetricName and
 EmbeddingsDurationMetricName, InvocationDurationMetricName with
