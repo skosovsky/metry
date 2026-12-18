@@ -2,6 +2,7 @@ package metry
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -62,35 +63,52 @@ func WithExecutorLogError(v bool) ExecutorWrapOption {
 	}
 }
 
-// ExecutorWrap returns a function that runs next with a span, standard executor metrics, and optional slog logs.
+var (
+	// ErrNilExecutor indicates a missing next function.
+	ErrNilExecutor = errors.New("metry: executor is nil")
+	// ErrNilExecutorOption indicates a nil option supplied to [ExecutorWrap].
+	ErrNilExecutorOption = errors.New("metry: executor option is nil")
+)
+
+// ExecutorWrap instruments next with a span, metrics, and optional logs.
+// Setup errors return a nil function without calling next. Instrument
+// registration may be retried by calling ExecutorWrap again.
 func ExecutorWrap[Req, Res any](
 	provider *Provider,
 	operationName string,
 	next func(context.Context, Req) (Res, error),
 	opts ...ExecutorWrapOption,
-) func(context.Context, Req) (Res, error) {
+) (func(context.Context, Req) (Res, error), error) {
 	if provider == nil {
-		panic("metry: provider is required")
+		return nil, ErrNilProvider
 	}
 	if next == nil {
-		panic("metry: next is required")
+		return nil, ErrNilExecutor
 	}
 
 	cfg := defaultExecutorWrapConfig()
 	for _, o := range opts {
+		if o == nil {
+			return nil, ErrNilExecutorOption
+		}
 		o(&cfg)
 	}
 
 	cfg.policy = provider.DiagnosticPolicy()
 	instr, err := provider.executorInstruments()
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
 	tracer := provider.tracerProvider().Tracer(executorTracerName)
+	if nilDependency(tracer) {
+		return nil, fmt.Errorf("metry: executor tracer: %w", ErrInvalidSDKDependencies)
+	}
 
 	return func(ctx context.Context, req Req) (Res, error) {
 		ctx, span := tracer.Start(ctx, operationName)
-		defer span.End()
+		// A directly deferred SDK End can recover and export the raw panic.
+		// A closure ends the span once without observing that value.
+		defer func() { span.End() }()
 
 		if cfg.logStart && cfg.logger != nil {
 			args := []any{slog.String("operation", operationName)}
@@ -106,7 +124,6 @@ func ExecutorWrap[Req, Res any](
 			dur := time.Since(start).Seconds()
 			if r := recover(); r != nil {
 				recordExecutorPanicOutcome(ctx, span, instr, operationName, dur, r, cfg)
-				span.End()
 				panic(r)
 			}
 			recordExecutorReturnOutcome(ctx, span, instr, operationName, dur, runErr, cfg)
@@ -114,7 +131,7 @@ func ExecutorWrap[Req, Res any](
 
 		res, runErr = next(ctx, req)
 		return res, runErr
-	}
+	}, nil
 }
 
 func recordExecutorPanicOutcome(
@@ -188,6 +205,9 @@ type executorInstruments struct {
 }
 
 func newExecutorInstruments(m metric.Meter) (*executorInstruments, error) {
+	if nilDependency(m) {
+		return nil, fmt.Errorf("metry: executor meter: %w", ErrInvalidSDKDependencies)
+	}
 	hist, err := m.Float64Histogram(
 		executorDurationMetricName,
 		metric.WithDescription("Duration of wrapped executor operations in seconds."),
@@ -196,6 +216,9 @@ func newExecutorInstruments(m metric.Meter) (*executorInstruments, error) {
 	if err != nil {
 		return nil, fmt.Errorf("metry: histogram %s: %w", executorDurationMetricName, err)
 	}
+	if nilDependency(hist) {
+		return nil, fmt.Errorf("metry: histogram %s: %w", executorDurationMetricName, ErrInvalidSDKDependencies)
+	}
 	cnt, err := m.Int64Counter(
 		executorCallsMetricName,
 		metric.WithDescription("Number of wrapped executor operation invocations."),
@@ -203,14 +226,24 @@ func newExecutorInstruments(m metric.Meter) (*executorInstruments, error) {
 	if err != nil {
 		return nil, fmt.Errorf("metry: counter %s: %w", executorCallsMetricName, err)
 	}
+	if nilDependency(cnt) {
+		return nil, fmt.Errorf("metry: counter %s: %w", executorCallsMetricName, ErrInvalidSDKDependencies)
+	}
 	return &executorInstruments{duration: hist, calls: cnt}, nil
 }
 
 func (p *Provider) executorInstruments() (*executorInstruments, error) {
-	p.executorOnce.Do(func() {
-		p.executorMetrics, p.executorErr = newExecutorInstruments(p.meterProvider().Meter(executorMeterName))
-	})
-	return p.executorMetrics, p.executorErr
+	p.executorMu.Lock()
+	defer p.executorMu.Unlock()
+	if p.executorMetrics != nil {
+		return p.executorMetrics, nil
+	}
+	instruments, err := newExecutorInstruments(p.meterProvider().Meter(executorMeterName))
+	if err != nil {
+		return nil, err
+	}
+	p.executorMetrics = instruments
+	return instruments, nil
 }
 
 func (i *executorInstruments) record(ctx context.Context, operation, status string, durationSec float64) {

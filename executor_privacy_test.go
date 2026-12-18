@@ -43,23 +43,25 @@ func TestExecutorDiagnosticFanout(t *testing.T) {
 			var logs bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&logs, nil))
 			business := errors.New("SENTINEL_SECRET")
-			fn := metry.ExecutorWrap(
+			fn, fnErr := metry.ExecutorWrap(
 				provider,
 				"op",
 				func(context.Context, int) (int, error) { return 42, business },
 				metry.WithExecutorLogger(logger),
 			)
+			require.NoError(t, fnErr)
 			result, err := fn(context.Background(), 0)
 			require.Equal(t, 42, result)
 			require.Same(t, business, err)
 			formats := 0
 			panicValue := &privacyPanic{&formats}
-			panicFn := metry.ExecutorWrap(
+			panicFn, panicFnErr := metry.ExecutorWrap(
 				provider,
 				"panic",
 				func(context.Context, int) (int, error) { panic(panicValue) },
 				metry.WithExecutorLogger(logger),
 			)
+			require.NoError(t, panicFnErr)
 			func() {
 				defer func() { require.Same(t, panicValue, recover()) }()
 				_, _ = panicFn(context.Background(), 0)

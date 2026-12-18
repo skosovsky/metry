@@ -24,9 +24,10 @@ func TestExecutorWrap_CreatesSpan(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = provider.Shutdown(ctx) })
 
-	wrapped := metry.ExecutorWrap(provider, "root-op", func(_ context.Context, n int) (int, error) {
+	wrapped, wrappedErr := metry.ExecutorWrap(provider, "root-op", func(_ context.Context, n int) (int, error) {
 		return n * 2, nil
 	})
+	require.NoError(t, wrappedErr)
 
 	out, err := wrapped(ctx, 21)
 	require.NoError(t, err)

@@ -1,4 +1,4 @@
-// Executor middleware example. Span status and metric assertions: see executor_middleware_test.go.
+// Executor example. See executor_contract_test.go for span status and metric assertions.
 package main
 
 import (
@@ -47,7 +47,11 @@ func run() int {
 		return response{OK: true}, nil
 	}
 
-	wrapped := metry.ExecutorWrap(provider, "example.operation", core)
+	wrapped, wrappedErr := metry.ExecutorWrap(provider, "example.operation", core)
+	if wrappedErr != nil {
+		log.Println(wrappedErr)
+		return 1
+	}
 	var exec Executor[request, response] = ExecutorFunc[request, response](wrapped)
 
 	out, err := exec.Execute(ctx, request{ID: "1"})

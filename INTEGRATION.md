@@ -39,8 +39,23 @@ be copied after first use. An explicit custom sampler is used as supplied. The d
 valid parent's sampling decision and applies the ratio only to new roots. Links
 do not count as parents. GenAI keep sampling is an explicit head-sampler opt-in.
 
-Executor instruments belong to each Provider and are created once under concurrent
-registration. Different providers do not share a process-global instrument cache.
+`ExecutorWrap[Req, Res]` returns `(func(context.Context, Req) (Res, error), error)`.
+Construction never invokes next. On failure the function is nil. Use errors.Is
+with ErrNilProvider, ErrNilExecutor or ErrNilExecutorOption for missing inputs.
+Registration errors wrap the Meter cause. A nil Meter, instrument or tracer
+returned without a cause yields ErrInvalidSDKDependencies. Stop initialization or explicitly
+use the original next if instrumentation is optional. A later construction can
+retry on the same Provider. Concurrent constructors share only a complete,
+successful instrument set. Panics from next are recorded through the diagnostic
+policy and rethrown to the caller.
+
+Finish calls before shutdown. Check ForceFlush on owned resources while they
+are live. With the SDK 1.47 batch processor a rejected pending batch can surface
+through ForceFlush, or through the host OTel error handler during shutdown
+while Shutdown returns nil. An exporter shutdown error is separate. Neither
+successful shutdown nor sampled spans prove delivery. FromSDK leaves shutdown to the host. Only an explicit
+FlushDependencies requests a flush of borrowed dependencies. metry adds no retry queue.
+
 Request/response types remain caller-owned. Generic metric names and label values
 must be static or otherwise bounded by the host; GenAI's vocabulary and series
 budget do not automatically cover the generic registry or executor.
@@ -128,7 +143,7 @@ facts and exported witnesses for schema `metry.genai.semconv.e07f4eb.v1`.
 | Test-only dependency wiring | `metry.FromSDK` for production; partial test doubles remain test-only |
 | Root `GRPC*` functions | Corresponding `middleware/grpc` functions |
 | `middleware/http.Handler` | `metry.HTTPHandler` |
-| `middleware/executor.Wrap` and options | `metry.ExecutorWrap` and root options |
+| `middleware/executor.Wrap` and options | `wrapped, err := metry.ExecutorWrap(provider, name, next, opts...)` and root options |
 | Ratio used for every child | Parent inheritance; ratio for roots |
 | Borrowed SDK pointers shut down incidentally | Borrowed lifecycle belongs to host; explicit flush available |
 

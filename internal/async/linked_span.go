@@ -51,11 +51,11 @@ func (h Handle) RunLinkedSpan(
 	if err != nil {
 		return err
 	}
-	defer span.End()
+	// Keep SDK End outside the recovering defer so it cannot capture the raw panic.
+	defer func() { span.End() }()
 	defer func() {
 		if value := recover(); value != nil {
 			traceutil.RecordDiagnostic(span, (diagnostic.Policy{}).Panic(value))
-			span.End()
 			panic(value)
 		}
 	}()

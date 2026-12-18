@@ -47,11 +47,12 @@ func checkHTTPPanicPrivacy(t *testing.T, mode string, nested bool) {
 	original := &privacyPanic{&formats}
 	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(original) })
 	if nested {
-		executor := metry.ExecutorWrap(
+		executor, executorErr := metry.ExecutorWrap(
 			provider,
 			"executor",
 			func(context.Context, int) (int, error) { panic(original) },
 		)
+		require.NoError(t, executorErr)
 		next = func(_ http.ResponseWriter, r *http.Request) { _, _ = executor(r.Context(), 0) }
 	}
 	handler := metry.HTTPHandler(provider, next, "http")

@@ -44,9 +44,8 @@ type Provider struct {
 	tp *sdktrace.TracerProvider
 	mp *sdkmetric.MeterProvider
 
-	executorOnce    sync.Once
+	executorMu      sync.Mutex
 	executorMetrics *executorInstruments
-	executorErr     error
 
 	shutdownOnce sync.Once
 	shutdownErr  error

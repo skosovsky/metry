@@ -18,29 +18,23 @@ import (
 	"github.com/skosovsky/metry/testutil"
 )
 
-func TestWrap_NilOrIncompleteProvider_Panics(t *testing.T) {
-	next := func(context.Context, int) (int, error) { return 0, nil }
-
-	require.Panics(t, func() {
-		_ = metry.ExecutorWrap(nil, "op", next)
-	})
-	require.Panics(t, func() {
-		_ = metry.ExecutorWrap[int, int](&metry.Provider{}, "op", nil)
-	})
-	provider, _ := metrytest.NewTestProvider(t)
-	wrapped := metry.ExecutorWrap(provider, "op", next)
-	require.NotNil(t, wrapped)
-}
-
-func TestWrap_NilNext_Panics(t *testing.T) {
-	ctx := context.Background()
-	provider, err := metry.New(ctx, metry.WithServiceName("test-exec-nil-next"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = provider.Shutdown(ctx) })
-
-	require.Panics(t, func() {
-		_ = metry.ExecutorWrap[int, int](provider, "op", nil)
-	})
+func TestWrapInvalidInputs(t *testing.T) {
+	// Arrange.
+	p, _ := metrytest.NewTestProvider(t)
+	calls := 0
+	next := func(context.Context, int) (int, error) { calls++; return 0, nil }
+	// Act.
+	noProvider, providerErr := metry.ExecutorWrap(nil, "op", next)
+	noNext, nextErr := metry.ExecutorWrap[int, int](p, "op", nil)
+	noOption, optionErr := metry.ExecutorWrap(p, "op", next, metry.WithExecutorLogStart(true), nil)
+	// Assert.
+	require.Nil(t, noProvider)
+	require.ErrorIs(t, providerErr, metry.ErrNilProvider)
+	require.Nil(t, noNext)
+	require.ErrorIs(t, nextErr, metry.ErrNilExecutor)
+	require.Nil(t, noOption)
+	require.ErrorIs(t, optionErr, metry.ErrNilExecutorOption)
+	require.Zero(t, calls)
 }
 
 func TestWrap_Success_RecordsSpanAndMetrics(t *testing.T) {
@@ -58,9 +52,10 @@ func TestWrap_Success_RecordsSpanAndMetrics(t *testing.T) {
 	t.Cleanup(func() { _ = provider.Shutdown(ctx) })
 
 	const op = "test.operation.ok"
-	wrapped := metry.ExecutorWrap(provider, op, func(_ context.Context, x int) (int, error) {
+	wrapped, wrappedErr := metry.ExecutorWrap(provider, op, func(_ context.Context, x int) (int, error) {
 		return x * 2, nil
 	})
+	require.NoError(t, wrappedErr)
 
 	got, err := wrapped(ctx, 21)
 	require.NoError(t, err)
@@ -98,9 +93,10 @@ func TestWrap_Error_RecordsSpanErrorAndMetrics(t *testing.T) {
 
 	wantErr := errors.New("boom")
 	const op = "test.operation.err"
-	wrapped := metry.ExecutorWrap(provider, op, func(context.Context, struct{}) (struct{}, error) {
+	wrapped, wrappedErr := metry.ExecutorWrap(provider, op, func(context.Context, struct{}) (struct{}, error) {
 		return struct{}{}, wantErr
 	})
+	require.NoError(t, wrappedErr)
 
 	_, err = wrapped(ctx, struct{}{})
 	require.ErrorIs(t, err, wantErr)
@@ -134,9 +130,10 @@ func TestWrap_Panic_RecordsMetricsAndReraises(t *testing.T) {
 	t.Cleanup(func() { _ = provider.Shutdown(ctx) })
 
 	const op = "test.operation.panic"
-	wrapped := metry.ExecutorWrap(provider, op, func(context.Context, int) (int, error) {
+	wrapped, wrappedErr := metry.ExecutorWrap(provider, op, func(context.Context, int) (int, error) {
 		panic("abort")
 	})
+	require.NoError(t, wrappedErr)
 
 	require.Panics(t, func() { _, _ = wrapped(ctx, 0) })
 
@@ -163,7 +160,7 @@ func TestWrap_StartLog_ContainsTraceID(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, nil))
 
-	wrapped := metry.ExecutorWrap(
+	wrapped, wrappedErr := metry.ExecutorWrap(
 		provider,
 		"start.op",
 		func(context.Context, int) (int, error) {
@@ -172,6 +169,7 @@ func TestWrap_StartLog_ContainsTraceID(t *testing.T) {
 		metry.WithExecutorLogger(log),
 		metry.WithExecutorLogStart(true),
 	)
+	require.NoError(t, wrappedErr)
 
 	got, err := wrapped(ctx, 1)
 	require.NoError(t, err)
@@ -199,7 +197,7 @@ func TestWrap_ErrorLog_ContainsTraceID(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, nil))
 
-	wrapped := metry.ExecutorWrap(
+	wrapped, wrappedErr := metry.ExecutorWrap(
 		provider,
 		"log.op",
 		func(context.Context, int) (int, error) {
@@ -207,6 +205,7 @@ func TestWrap_ErrorLog_ContainsTraceID(t *testing.T) {
 		},
 		metry.WithExecutorLogger(log),
 	)
+	require.NoError(t, wrappedErr)
 
 	_, err = wrapped(ctx, 1)
 	require.Error(t, err)
@@ -232,8 +231,10 @@ func TestWrap_TwoWrapsSameProvider_ShareInstrumentCache(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = provider.Shutdown(ctx) })
 
-	wA := metry.ExecutorWrap(provider, "op.a", func(context.Context, int) (int, error) { return 1, nil })
-	wB := metry.ExecutorWrap(provider, "op.b", func(context.Context, int) (int, error) { return 2, nil })
+	wA, wAErr := metry.ExecutorWrap(provider, "op.a", func(context.Context, int) (int, error) { return 1, nil })
+	require.NoError(t, wAErr)
+	wB, wBErr := metry.ExecutorWrap(provider, "op.b", func(context.Context, int) (int, error) { return 2, nil })
+	require.NoError(t, wBErr)
 
 	_, err = wA(ctx, 0)
 	require.NoError(t, err)
@@ -257,7 +258,7 @@ func TestWrap_WithLogErrorFalse_SkipsErrorLog(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, nil))
 
-	wrapped := metry.ExecutorWrap(
+	wrapped, wrappedErr := metry.ExecutorWrap(
 		provider,
 		"silent.op",
 		func(context.Context, int) (int, error) {
@@ -266,6 +267,7 @@ func TestWrap_WithLogErrorFalse_SkipsErrorLog(t *testing.T) {
 		metry.WithExecutorLogger(log),
 		metry.WithExecutorLogError(false),
 	)
+	require.NoError(t, wrappedErr)
 
 	_, err = wrapped(ctx, 1)
 	require.Error(t, err)

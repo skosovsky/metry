@@ -564,18 +564,25 @@ Use `metry.ExecutorWrap` to instrument any function with shape `func(context.Con
 
 **Logging:** structured logs (start, errors, panics) are emitted only when you pass `slog` via `metry.WithExecutorLogger`. Without a logger you still get **traces and metrics** only. Start and error/panic lines include `trace_id` when the span has a W3C trace id. **Request/response bodies are never logged** on purpose (PII / payload safety); this is library policy, not an omission.
 
-**Options:** `WithExecutorLogStart` / `WithExecutorLogError` map to optional telemetry in the task spec; there is no response-body logging (`LogResponses`) unless introduced in a separate change.
+Check the setup error before using the wrapper. A missing provider, next
+function, nil option or failed metric registration returns a nil function.
+You can retry setup on the same provider or call the original function if
+your application permits operation without instrumentation. See the
+[constructor and shutdown contract](INTEGRATION.md).
 
 ```go
 import "github.com/skosovsky/metry"
 
-run := metry.ExecutorWrap(provider, "my.pipeline.step", func(ctx context.Context, req MyReq) (MyRes, error) {
+run, setupErr := metry.ExecutorWrap(provider, "my.pipeline.step", func(ctx context.Context, req MyReq) (MyRes, error) {
     return doWork(ctx, req)
 })
+if setupErr != nil {
+    return MyRes{}, setupErr
+}
 res, err := run(ctx, req)
 ```
 
-Many frameworks expose `Execute(ctx, req) (res, err)` behind an interface. You can adapt `Wrap` without importing that framework:
+Many frameworks expose `Execute(ctx, req) (res, err)` behind an interface. You can adapt `ExecutorWrap` without importing that framework:
 
 ```go
 type Executor[Req, Res any] interface {
@@ -588,7 +595,10 @@ func (f ExecutorFunc[Req, Res]) Execute(ctx context.Context, req Req) (Res, erro
     return f(ctx, req)
 }
 
-wrapped := metry.ExecutorWrap(provider, "my_op", myLogic)
+wrapped, setupErr := metry.ExecutorWrap(provider, "my_op", myLogic)
+if setupErr != nil {
+    return MyRes{}, setupErr
+}
 var exec Executor[MyReq, MyRes] = ExecutorFunc[MyReq, MyRes](wrapped)
 res, err := exec.Execute(ctx, req)
 ```
