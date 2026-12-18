@@ -107,6 +107,9 @@ func TestNew_OwnershipAndInvalidInputs(t *testing.T) {
 		{WithExporter(typedNil)}, {WithMetricExporter(nil)}, {WithSampler(nil)},
 	}
 	// Act / Assert: failed creation never takes ownership.
+	missing, missingErr := New(t.Context(), WithExporter(exp), WithMetricExporter(metricExp))
+	require.ErrorIs(t, missingErr, ErrServiceNameRequired)
+	require.Nil(t, missing)
 	for _, opts := range invalid {
 		options := append([]Option{WithServiceName("test"), WithExporter(exp), WithMetricExporter(metricExp)}, opts...)
 		provider, err := New(context.Background(), options...)

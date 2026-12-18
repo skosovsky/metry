@@ -10,7 +10,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// Limits match the pinned OTel v1.47.0 baggage implementation, including commas
+// Limits match the pinned OTel v1.48.0 baggage implementation, including commas
 // and percent-encoded properties. SDK upgrades must revalidate these bounds.
 const (
 	MaxMembers = 64

@@ -50,7 +50,7 @@ successful instrument set. Panics from next are recorded through the diagnostic
 policy and rethrown to the caller.
 
 Finish calls before shutdown. Check ForceFlush on owned resources while they
-are live. With the SDK 1.47 batch processor a rejected pending batch can surface
+are live. With the batch processor in SDK 1.47 and 1.48, a rejected pending batch can surface
 through ForceFlush, or through the host OTel error handler during shutdown
 while Shutdown returns nil. An exporter shutdown error is separate. Neither
 successful shutdown nor sampled spans prove delivery. FromSDK leaves shutdown to the host. Only an explicit
@@ -152,3 +152,23 @@ provided. Tokens retain their JSON shape; HTML escaping is disabled before base6
 encoding so every supported W3C tracestate fits the corrected bounds.
 
 Host-owned usage/outcome/evaluation mapping and portable consumer gates: [integration mapping](genai/INTEGRATION_MAPPING.md).
+
+## Resource and scope schemas
+
+With the default SDK detectors, the resource schema URL is
+`https://opentelemetry.io/schemas/1.43.0` on SDK 1.47 and
+`https://opentelemetry.io/schemas/1.45.0` on SDK 1.48. New merges schemaless
+overrides into that SDK resource for both traces and metrics. Explicit service.name,
+service.version and deployment.environment.name override detected values.
+telemetry.sdk.language is go. Omitted optional values retain the SDK defaults.
+Merge errors abort construction before exporter ownership transfers.
+
+The GenAI instrumentation scope independently identifies e07f4eb with
+`https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev`.
+Compare resource and scope schema URLs separately when migrating collectors.
+
+For an application using `metry.New(ctx, metry.WithServiceName("shop"))`,
+defer shutdown of the returned provider. For an application that already sets
+its own resource on tp and mp, use
+`metry.FromSDK(metry.SDKDependencies{TracerProvider: tp, MeterProvider: mp, Propagator: prop})`.
+Set the service name on the host resource and keep both shutdown calls in the host.

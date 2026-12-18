@@ -20,6 +20,7 @@ import (
 	collectortrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	metricpb "go.opentelemetry.io/proto/otlp/metrics/v1"
+	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/proto"
 
@@ -32,7 +33,7 @@ const (
 	semanticScope    = "metry/genai"
 	semanticVersion  = "semconv-genai-e07f4eb+metry-v1"
 	semanticSchema   = "https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev"
-	resourceSchema   = "https://opentelemetry.io/schemas/1.43.0"
+	resourceSchema   = "https://opentelemetry.io/schemas/1.45.0"
 	fixtureDuration  = 100 * time.Millisecond
 	fixtureCost      = 0.125
 )
@@ -88,6 +89,7 @@ func TestIntegrationPublicAPI_OTLPGenAISemantics(t *testing.T) {
 		ctx,
 		metry.WithServiceName("semantic-consumer"),
 		metry.WithServiceVersion("fixture-v1"),
+		metry.WithEnvironment("fixture-env"),
 		metry.WithExporter(traces),
 		metry.WithMetricExporter(metrics),
 	)
@@ -144,7 +146,8 @@ func TestIntegrationPublicAPI_OTLPGenAISemantics(t *testing.T) {
 	defer received.mu.Unlock()
 	require.NotEmpty(t, received.traces)
 	require.NotEmpty(t, received.metrics)
-	spans := decodedSemanticSpans(t, received.traces)
+	var sdkResource *resourcepb.Resource
+	spans := decodedSemanticSpans(t, received.traces, &sdkResource)
 	require.Len(t, spans, 3)
 	var host, known, unknown *tracepb.Span
 	for _, span := range spans {
@@ -181,7 +184,7 @@ func TestIntegrationPublicAPI_OTLPGenAISemantics(t *testing.T) {
 	}
 	require.Contains(t, wireAttribute(known.GetAttributes(), genai.InputMessages).GetStringValue(), "[redacted]")
 	require.Contains(t, wireAttribute(unknown.GetAttributes(), genai.RequestModel).GetStringValue(), "sha256:")
-	instruments := decodedSemanticMetrics(t, received.metrics)
+	instruments := decodedSemanticMetrics(t, received.metrics, sdkResource)
 	assertWireHistogram(t, instruments, genai.InputTokenUsageMetricName, "{token}", 0, "measured")
 	assertWireHistogram(t, instruments, genai.OutputTokenUsageMetricName, "{token}", 4, "provider_reported")
 	assertWireHistogram(t, instruments, genai.ObservedOperationDurationMetricName, "s", fixtureDuration.Seconds(), "")
@@ -203,7 +206,7 @@ func TestIntegrationPublicAPI_OTLPGenAISemantics(t *testing.T) {
 	require.Equal(t, "provider_reported", wireAttribute(point.GetAttributes(), "metry.usage.source").GetStringValue())
 }
 
-func decodedSemanticSpans(t *testing.T, raws [][]byte) []*tracepb.Span {
+func decodedSemanticSpans(t *testing.T, raws [][]byte, expected **resourcepb.Resource) []*tracepb.Span {
 	t.Helper()
 	var spans []*tracepb.Span
 	for _, raw := range raws {
@@ -213,6 +216,10 @@ func decodedSemanticSpans(t *testing.T, raws [][]byte) []*tracepb.Span {
 		for _, resource := range request.GetResourceSpans() {
 			require.Equal(t, resourceSchema, resource.GetSchemaUrl())
 			assertWireResource(t, resource.GetResource().GetAttributes())
+			if *expected == nil {
+				*expected = resource.GetResource()
+			}
+			require.True(t, proto.Equal(*expected, resource.GetResource()))
 			for _, scope := range resource.GetScopeSpans() {
 				if scope.GetScope().GetName() == semanticScope {
 					assertWireScope(t, scope.GetScope(), scope.GetSchemaUrl())
@@ -228,7 +235,7 @@ func decodedSemanticSpans(t *testing.T, raws [][]byte) []*tracepb.Span {
 	return spans
 }
 
-func decodedSemanticMetrics(t *testing.T, raws [][]byte) map[string]*metricpb.Metric {
+func decodedSemanticMetrics(t *testing.T, raws [][]byte, expected *resourcepb.Resource) map[string]*metricpb.Metric {
 	t.Helper()
 	instruments := map[string]*metricpb.Metric{}
 	for _, raw := range raws {
@@ -238,6 +245,7 @@ func decodedSemanticMetrics(t *testing.T, raws [][]byte) map[string]*metricpb.Me
 		for _, resource := range request.GetResourceMetrics() {
 			require.Equal(t, resourceSchema, resource.GetSchemaUrl())
 			assertWireResource(t, resource.GetResource().GetAttributes())
+			require.True(t, proto.Equal(expected, resource.GetResource()))
 			for _, scope := range resource.GetScopeMetrics() {
 				assertWireScope(t, scope.GetScope(), scope.GetSchemaUrl())
 				for _, instrument := range scope.GetMetrics() {
@@ -254,6 +262,8 @@ func assertWireResource(t *testing.T, attrs []*commonpb.KeyValue) {
 	t.Helper()
 	require.Equal(t, "semantic-consumer", wireAttribute(attrs, "service.name").GetStringValue())
 	require.Equal(t, "fixture-v1", wireAttribute(attrs, "service.version").GetStringValue())
+	require.Equal(t, "fixture-env", wireAttribute(attrs, "deployment.environment.name").GetStringValue())
+	require.Equal(t, "go", wireAttribute(attrs, "telemetry.sdk.language").GetStringValue())
 }
 func assertWireScope(t *testing.T, scope *commonpb.InstrumentationScope, schema string) {
 	t.Helper()

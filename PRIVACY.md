@@ -90,7 +90,7 @@ Keys remain W3C tokens; invalid keys and invalid UTF-8 values are skipped.
 Visible baggage and egress select a lexicographically sorted key prefix after
 last-wins deduplication, stopping at the first member that would exceed 64 members
 or 8192 encoded bytes (commas and properties included). These are the pinned OTel
-v1.47.0 bounds. The SDK/transport may serialize the selected members in any order.
+v1.48.0 bounds. The SDK/transport may serialize the selected members in any order.
 The trusted private ledger keeps omitted values for local spans/logs and later
 allowlisted egress. A recording span receives one `metry.baggage.dropped` event
 per affected call with only a channel and dropped count; diagnostics contain no

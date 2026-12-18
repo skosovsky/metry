@@ -82,7 +82,7 @@ func New(ctx context.Context, opts ...Option) (*Provider, error) {
 	if cfg.Environment != "" {
 		customAttrs = append(customAttrs, semconv.DeploymentEnvironmentNameKey.String(cfg.Environment))
 	}
-	customRes := resource.NewWithAttributes(semconv.SchemaURL, customAttrs...)
+	customRes := resource.NewSchemaless(customAttrs...)
 	defRes := resource.Default()
 	res, err := resource.Merge(defRes, customRes)
 	if err != nil {

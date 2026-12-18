@@ -129,7 +129,7 @@ func assertOracleSpan(t *testing.T, spans tracetest.SpanStubs, name string, kind
 	require.Equal(t, oracleScopeVersion, span.InstrumentationScope.Version)
 	require.Equal(t, oracleSchemaURL, span.InstrumentationScope.SchemaURL)
 	require.NotEqual(t, oracleSchemaURL, span.Resource.SchemaURL())
-	require.Equal(t, "https://opentelemetry.io/schemas/1.43.0", span.Resource.SchemaURL())
+	require.Equal(t, "https://opentelemetry.io/schemas/1.45.0", span.Resource.SchemaURL())
 	return span
 }
 
@@ -459,7 +459,7 @@ func assertOracleMetricExports(t *testing.T, rm *metricdata.ResourceMetrics) {
 	t.Helper()
 	require.NotNil(t, rm)
 	require.NotEqual(t, oracleSchemaURL, rm.Resource.SchemaURL())
-	require.Equal(t, "https://opentelemetry.io/schemas/1.43.0", rm.Resource.SchemaURL())
+	require.Equal(t, "https://opentelemetry.io/schemas/1.45.0", rm.Resource.SchemaURL())
 	want := map[string]string{
 		"gen_ai.client.inference.operation.input_tokens":  "{token}",
 		"gen_ai.client.inference.operation.output_tokens": "{token}",
