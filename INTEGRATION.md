@@ -199,3 +199,29 @@ Transport checks target protobuf 1.36.12 and genproto/googleapis/api and rpc
 v0.0.0-20261214173527-5f09e1c32006 where selected. The application chooses,
 configures and pins its own exporters. The loopback module is a test consumer.
 Installing it is unnecessary for applications using the core SDK.
+
+## External consumer profiles
+
+Both gates start outside the workspace with separate fresh module caches,
+all three metry modules at one version, no replacements and no development
+versions. Download the matching root example and README from that profile's
+ZIP. Check resolved versions, manifests, checksums and module integrity
+before and after running the consumer. Restore test-only module requirements
+after tidy. A graph mismatch, absent module or failed program fails the gate.
+
+* Live checks the immutable published v0.10.2 root, middleware/grpc and
+  integration/otlp through checksum-verified module downloads. Only its
+  historical mapping and runnable programs belong to this profile.
+* Integration prepares local v0.11.0 ZIPs (including nested requirements),
+  with an isolated local source for the unpublished modules. Run current
+  mapping tests, quick start with Shutdown, executable programs and
+  nested integration tests from these archives. Checkout examples are
+  a separate check. During release the final prepared artifacts and source
+  each undergo the full matrix.
+
+These are separate processes. A successful historical check cannot certify
+the new API. Each application owns its adapters and dashboards. The
+metry profile governs metry instrumentation only.
+
+See the [external graph matrix and HTTP migration](docs/releases/v0.11.0/consumers.md)
+for independent SDK owners and evaluation policy.

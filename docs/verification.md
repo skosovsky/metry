@@ -39,9 +39,12 @@ evaluations, GenAI scope and metrics. Ordinary tests retain lower-level validati
 concurrency, privacy and mapping contracts. `scripts/` contains Go Make/release
 regressions in the existing root module.
 
-Live includes a public-module consumer baseline pinned to `v0.10.0` by default.
-`METRY_PUBLISHED_VERSION` explicitly selects another version. The live run is mandatory for release. It checks historical artifacts only.
-The OTLP fixture module was absent in v0.10.0. No paid provider test is currently implemented.
+Live verifies the published v0.10.2 root, gRPC and OTLP modules in a separate
+consumer. Both profiles use the mapping, runnable examples and README setup
+from their own archive, call Shutdown, run nested integration tests and check
+requirements, selected versions and checksums before and after testing.
+The release candidate uses the prepared file proxy. No paid provider test
+is currently implemented. See [consumer results](releases/v0.11.0/consumers.md).
 
 Prerequisites are Bash, Git, Make, Go, golangci-lint, a C toolchain for race tests,
 loopback networking and public Go module proxy/checksum access. Missing selected

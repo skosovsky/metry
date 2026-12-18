@@ -141,8 +141,8 @@ writing. See [privacy](../PRIVACY.md) and [SDK ownership](../INTEGRATION.md).
 `make test-integration` prepares module artifacts from the current source and
 runs the same observation mapping and OTLP/gRPC semantics against fresh consumers
 with `GOWORK=off` and no replacements. Every discovered module participates.
-`make test-live` separately verifies an explicit published baseline (`v0.10.0`);
-`METRY_PUBLISHED_VERSION` selects another published version. Historical baseline
+`make test-live` separately verifies an immutable published baseline (v0.10.2),
+including its original mapping, gRPC and OTLP modules. Historical baseline
 success does not certify the current candidate. Expectations are literals justified
 by this contract; changing dependencies cannot regenerate them. See
 [verification](../docs/verification.md). No source protocol JSON is introduced.
