@@ -1,5 +1,7 @@
 package genai
 
+import "slices"
+
 // EnumDeclaration describes finite wire values. PolicyEncodedUnknown identifies
 // structured metadata whose unknown values go through the configured policy.
 type EnumDeclaration struct {
@@ -17,7 +19,7 @@ func (SchemaDescriptor) Enumerations() []EnumDeclaration {
 			PolicyEncodedUnknown: false,
 		},
 		{Name: ExecutionLocalityKey, Values: []string{"local", "remote"}, PolicyEncodedUnknown: false},
-		{Name: InvocationKindKey, Values: []string{"agent", "workflow"}, PolicyEncodedUnknown: false},
+		{Name: InvocationKindKey, Values: []string{agentBoundary, workflowBoundary}, PolicyEncodedUnknown: false},
 		{
 			Name:                 causalKindKey,
 			Values:               []string{string(IdentityLogical), string(IdentityOperation), string(IdentityAttempt)},
@@ -96,7 +98,7 @@ func (SchemaDescriptor) Enumerations() []EnumDeclaration {
 			PolicyEncodedUnknown: false,
 		},
 		EnumDeclaration{
-			Name: "metry.observation.kind", Values: []string{"completed"}, PolicyEncodedUnknown: false,
+			Name: observationKindKey, Values: []string{completedObservation}, PolicyEncodedUnknown: false,
 		},
 	)
 	return append(enums, usageEnumerations(Schema().Fields())...)
@@ -180,9 +182,13 @@ type PayloadChannel struct {
 func (SchemaDescriptor) PayloadChannels() []PayloadChannel {
 	channels := make([]PayloadChannel, 0, attrCapPayloadAttrs)
 	for _, name := range []string{SystemInstructions, InputMessages, OutputMessages, ToolCallArguments, ToolCallResult, RetrievalDocuments} {
+		encoding := EncodingSlice
+		if name == ToolCallArguments || name == ToolCallResult {
+			encoding = EncodingMap
+		}
 		channels = append(channels, PayloadChannel{
 			Attribute:       name,
-			Encoding:        EncodingJSON,
+			Encoding:        encoding,
 			InputByteLimit:  maxPayloadInputBytes,
 			InputDepthLimit: maxPayloadJSONDepth,
 			InputEntryLimit: maxPayloadEntries,
@@ -208,21 +214,17 @@ func (SchemaDescriptor) PayloadChannels() []PayloadChannel {
 	return channels
 }
 
-// Invocation enum values are fixed facts; no host vocabulary enters metrics.
-
-// Enumerations returns schema enums with locally configured error classes.
-func (c Contract) Enumerations() []EnumDeclaration { return effectiveEnumerations(c.profile) }
-
-func effectiveEnumerations(profile Profile) []EnumDeclaration {
+// Enumerations reports span and event vocabulary. Metric dimension
+// allowlists can collapse these values without changing span evidence.
+func (c Contract) Enumerations() []EnumDeclaration {
 	enums := Schema().Enumerations()
 	for i := range enums {
 		if enums[i].Name != ErrorType {
 			continue
 		}
-		enums[i].Values = nil
-		for _, dimension := range profile.Dimensions {
-			if dimension.Key == ErrorType {
-				enums[i].Values = append([]string(nil), dimension.Values...)
+		for _, class := range c.toolErrors {
+			if !slices.Contains(enums[i].Values, class) {
+				enums[i].Values = append(enums[i].Values, class)
 			}
 		}
 	}

@@ -1,5 +1,12 @@
 package genai
 
+const (
+	completedObservation = "completed"
+	observationKindKey   = "metry.observation.kind"
+	agentBoundary        = "agent"
+	workflowBoundary     = "workflow"
+)
+
 // SchemaDescriptor describes the single supported observation schema. It has no
 // writable state; all collection methods return detached declarations.
 type SchemaDescriptor struct{}
@@ -20,6 +27,7 @@ func (SchemaDescriptor) Fields() []ProfileField {
 	return completeProfileFields([]ProfileField{
 		{Name: ProviderName, Stability: StabilityDevelopment, Encoding: EncodingString},
 		{Name: OperationName, Stability: StabilityDevelopment, Encoding: EncodingString, Required: true},
+		{Name: RequestStream, Stability: StabilityDevelopment, Encoding: EncodingBoolean},
 		{Name: RequestModel, Stability: StabilityDevelopment, Encoding: EncodingString},
 		{Name: ResponseModel, Stability: StabilityDevelopment, Encoding: EncodingString},
 		{Name: ServerAddress, Stability: StabilityStable, Encoding: EncodingString},
@@ -41,9 +49,9 @@ func (SchemaDescriptor) Fields() []ProfileField {
 			Encoding:  EncodingInteger,
 		},
 		{Name: UsageCost, Unit: UnitCurrency, Stability: StabilityExtension, Encoding: EncodingFloat},
-		{Name: InputMessages, Stability: StabilityDevelopment, Encoding: EncodingJSON},
-		{Name: OutputMessages, Stability: StabilityDevelopment, Encoding: EncodingJSON},
-		{Name: SystemInstructions, Stability: StabilityDevelopment, Encoding: EncodingJSON},
+		{Name: InputMessages, Stability: StabilityDevelopment, Encoding: EncodingSlice},
+		{Name: OutputMessages, Stability: StabilityDevelopment, Encoding: EncodingSlice},
+		{Name: SystemInstructions, Stability: StabilityDevelopment, Encoding: EncodingSlice},
 	})
 }
 
@@ -55,7 +63,7 @@ func (SchemaDescriptor) Boundaries() []Boundary {
 		{Name: profileRetrievalOperation, Operation: profileRetrievalOperation, Accounting: false},
 		{Name: string(IdentityLogical), Operation: string(IdentityLogical), Accounting: false},
 		{Name: profileEvaluationOperation, Operation: profileEvaluationOperation, Accounting: false},
-		{Name: "agent", Operation: "invoke_agent", Accounting: false},
-		{Name: "workflow", Operation: "invoke_workflow", Accounting: false},
+		{Name: agentBoundary, Operation: "invoke_agent", Accounting: false},
+		{Name: workflowBoundary, Operation: "invoke_workflow", Accounting: false},
 	}
 }

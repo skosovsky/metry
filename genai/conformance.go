@@ -186,6 +186,9 @@ func (r *ConformanceReport) checkObservation(index int, contract Contract, obser
 		return
 	}
 	operationValid := observed.Operation == boundary.Operation
+	if boundary.Name == profileModelBoundary || (boundary.Name == string(IdentityLogical) && logicalModel(observed)) {
+		operationValid = contract.validModelOperation(observed.Operation)
+	}
 	r.add(index, "", "operation", "declared", categorical(operationValid), operationValid)
 	if len(observed.Fields) > maxProfileEntries || len(observed.Payloads) > maxProfileEntries ||
 		len(observed.Series) > maxProfileEntries {
@@ -198,7 +201,7 @@ func (r *ConformanceReport) checkObservation(index int, contract Contract, obser
 	r.add(index, "", "usage", "valid", categorical(usageValid), usageValid)
 	for _, payload := range observed.Payloads {
 		valid := validPayloadEvidence(contract, payload)
-		r.add(index, "", "content_encoding", "bounded_json", categorical(valid), valid)
+		r.add(index, "", "content_encoding", "typed_payload", categorical(valid), valid)
 	}
 	for _, series := range observed.Series {
 		instrument := safeInstrument(series.Instrument)
@@ -253,9 +256,12 @@ func safeInstrument(name string) string {
 			InputTokenUsageMetricName,
 			OutputTokenUsageMetricName,
 			ObservedOperationDurationMetricName,
-			InvocationDurationMetricName,
+			InvokeAgentDurationMetricName,
+			ClientInvokeAgentDurationMetricName,
+			EmbeddingsDurationMetricName,
+			EmbeddingsInputTokenUsageMetricName,
 			TokenComponentUsageMetricName,
-			OperationDurationMetricName,
+			InferenceDurationMetricName,
 			CostMetricName,
 			TTFTMetricName,
 			DerivedOutputTokensPerSecondMetricName,
@@ -269,4 +275,34 @@ func safeInstrument(name string) string {
 		return name
 	}
 	return ""
+}
+
+func (c Contract) operationLiteral(name string) bool {
+	if c.referenceRaw || name == unknownProviderName {
+		return true
+	}
+	for _, dimension := range c.profile.Dimensions {
+		if dimension.Key == OperationName && slices.Contains(dimension.Values, name) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(Schema().Boundaries(), func(b Boundary) bool { return b.Operation == name })
+}
+
+func (c Contract) validModelOperation(name string) bool {
+	return validateOperationName(name) == nil && (c.operationLiteral(name) || validFingerprint(name))
+}
+
+// Resolve only the finite standard names actually protected by this profile.
+// Raw labels that happen to look like hashes remain custom operations.
+func (c Contract) accountingOperation(name string) string {
+	if !validFingerprint(name) || c.operationLiteral(name) {
+		return name
+	}
+	for _, standard := range protectedModelNames() {
+		if !c.operationLiteral(standard) && name == fingerprintPayloadLabel(standard) {
+			return standard
+		}
+	}
+	return name
 }

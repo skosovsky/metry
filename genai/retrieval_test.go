@@ -92,7 +92,7 @@ func TestStartRetrieval_SetsAttributesAndParent(t *testing.T) {
 	assert.True(t, utf8.ValidString(query))
 
 	assert.Equal(t, int64(0), testutil.SpanStubInt64Attr(t, retrieval, RetrievalReturnedDocuments))
-	assert.JSONEq(t, `[{"score":0.9},{"score":0.8}]`, testutil.SpanStubStringAttr(t, retrieval, RetrievalDocuments))
+	assert.JSONEq(t, `[{"score":0.9},{"score":0.8}]`, exportedPayload(t, retrieval, RetrievalDocuments))
 	testutil.AssertSpanStubOkStatus(t, retrieval)
 }
 

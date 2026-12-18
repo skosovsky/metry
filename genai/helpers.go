@@ -35,6 +35,7 @@ type Meta struct {
 	Duration      time.Duration
 	ErrorType     string
 	interval      bool
+	streaming     bool
 	locality      ExecutionLocality
 }
 
@@ -45,10 +46,10 @@ type ContentPart struct {
 	ID        string          `json:"id,omitempty"`
 	Name      string          `json:"name"`
 	Arguments json.RawMessage `json:"arguments,omitempty"`
-	Response  json.RawMessage `json:"response"`
+	Response  json.RawMessage `json:"response,omitempty"`
 }
 
-// Message is one structured GenAI message emitted on spans as JSON payload.
+// Message is one structured GenAI message emitted on spans as a typed object.
 type Message struct {
 	Role  string        `json:"role"`
 	Parts []ContentPart `json:"parts"`
@@ -153,7 +154,7 @@ func (t *Tracker) RecordInteraction(
 	spanName := modelSpanName(meta, t.cfg)
 	ctx, span := t.tracer.Start(ctx, spanName, trace.WithSpanKind(trace.SpanKindInternal))
 	defer span.End()
-	span.SetAttributes(attribute.String("metry.observation.kind", "completed"))
+	span.SetAttributes(attribute.String(observationKindKey, completedObservation))
 	t.recordInteractionOnSpan(ctx, span, meta, payloadAttrs, usage, true)
 	return nil
 }
@@ -171,6 +172,9 @@ func (t *Tracker) recordInteractionOnSpan(
 	}
 	attrs := make([]attribute.KeyValue, 0, attrCapInteractionAttrs)
 	attrs = append(attrs, buildMetaAttributes(meta, t.cfg)...)
+	if meta.streaming && inferenceOperation(meta.Operation) {
+		attrs = append(attrs, attribute.Bool(RequestStream, true))
+	}
 	attrs = append(attrs, attribute.String(OperationStatus, string(meta.Status)))
 	attrs = append(attrs, payloadAttrs...)
 	if hasUsageData(usage) {
@@ -210,7 +214,7 @@ func buildMetaAttributes(meta Meta, cfg recorderConfig) []attribute.KeyValue {
 			attribute.Key(ResponseModel).String(metadataWithConfig(ResponseModel, meta.ResponseModel, cfg)),
 		)
 	}
-	if meta.ServerAddress != "" {
+	if meta.ServerAddress != "" && meta.ServerPort > 0 {
 		attrs = append(
 			attrs,
 			attribute.Key(ServerAddress).String(metadataWithConfig(ServerAddress, meta.ServerAddress, cfg)),
@@ -251,12 +255,12 @@ func buildPayloadAttributes(payload Payload, cfg recorderConfig) ([]attribute.Ke
 		{InputMessages, payload.InputMessages},
 		{OutputMessages, payload.OutputMessages},
 	} {
-		value, truncated, err := boundedJSONArray(item.value, cfg.PayloadByteLimit())
+		value, truncated, err := structuredArray(item.value, cfg.PayloadByteLimit())
 		if err != nil {
 			return nil, err
 		}
-		if value != "" {
-			attrs = append(attrs, attribute.String(item.key, value))
+		if value.Type() != attribute.EMPTY {
+			attrs = append(attrs, attribute.KeyValue{Key: attribute.Key(item.key), Value: value})
 			if truncated {
 				attrs = append(attrs, attribute.Bool(payloadTruncationKey(item.key), true))
 			}
@@ -312,23 +316,7 @@ func buildUsageAttributes(usage Usage, cfg recorderConfig) []attribute.KeyValue 
 			attribute.String("metry.usage.price_reference", referenceWithConfig(usage.PriceReference, cfg)),
 		)
 	}
-	for _, item := range []struct {
-		key     string
-		present bool
-		source  Source
-		unit    Unit
-	}{
-		{InputTokens, usage.InputTokens.Present, usage.InputTokens.Source, usage.InputTokens.Unit},
-		{OutputTokens, usage.OutputTokens.Present, usage.OutputTokens.Source, usage.OutputTokens.Unit},
-		{CacheWriteInputTokens, usage.CacheWriteInputTokens.Present, usage.CacheWriteInputTokens.Source, usage.CacheWriteInputTokens.Unit},
-		{CacheReadInputTokens, usage.CacheReadInputTokens.Present, usage.CacheReadInputTokens.Source, usage.CacheReadInputTokens.Unit},
-		{UsageReasoningOutputTokens, usage.ReasoningOutputTokens.Present, usage.ReasoningOutputTokens.Source, usage.ReasoningOutputTokens.Unit},
-		{AudioSeconds, usage.AudioSeconds.Present, usage.AudioSeconds.Source, usage.AudioSeconds.Unit},
-		{ImageCount, usage.ImageCount.Present, usage.ImageCount.Source, usage.ImageCount.Unit},
-		{UsageVideoSeconds, usage.VideoSeconds.Present, usage.VideoSeconds.Source, usage.VideoSeconds.Unit},
-		{UsageVideoFrames, usage.VideoFrames.Present, usage.VideoFrames.Source, usage.VideoFrames.Unit},
-		{UsageCost, usage.Cost.Present, usage.Cost.Source, usage.Cost.Unit},
-	} {
+	for _, item := range usageDimensions(usage) {
 		if item.present {
 			attrs = append(
 				attrs,
@@ -344,26 +332,15 @@ func buildUsageAttributes(usage Usage, cfg recorderConfig) []attribute.KeyValue 
 }
 
 func (t *Tracker) recordUsageMetrics(ctx context.Context, meta Meta, usage Usage) {
-	if t.metrics == nil || !hasUsageData(usage) {
+	if t.metrics == nil {
 		return
 	}
-
 	baseAttrs, ok := metricAttributesFromMeta(metricMeta(meta, t.cfg))
-	if ok && t.metrics.InputTokenUsage != nil {
-		t.recordIntHistogram(
-			ctx,
-			InputTokenUsageMetricName,
-			t.metrics.InputTokenUsage,
-			usage.InputTokens,
-			baseAttrs,
-		)
-		t.recordIntHistogram(
-			ctx,
-			OutputTokenUsageMetricName,
-			t.metrics.OutputTokenUsage,
-			usage.OutputTokens,
-			baseAttrs,
-		)
+	if ok {
+		t.recordTokenTotals(ctx, meta, usage, baseAttrs)
+	}
+	if !hasUsageData(usage) {
+		return
 	}
 	if ok && t.metrics.TokenComponentUsage != nil {
 		t.recordIntHistogram(
@@ -425,6 +402,37 @@ func (t *Tracker) recordUsageMetrics(ctx context.Context, meta Meta, usage Usage
 	}
 }
 
+func inferenceOperation(name string) bool {
+	switch name {
+	case "chat", profileGenerateOperation, profileCompletionOperation:
+		return true
+	}
+	return false
+}
+
+func (t *Tracker) recordTokenTotals(ctx context.Context, meta Meta, usage Usage, attrs []attribute.KeyValue) {
+	if meta.ErrorType != "" {
+		attrs = appendAttribute(attrs, attribute.String(ErrorType, meta.ErrorType))
+	}
+	record := func(name string, h metric.Int64Histogram, v Measurement[int]) {
+		if v.Present {
+			t.recordIntHistogram(ctx, name, h, v, attrs)
+			return
+		}
+		// Failure placeholders have no source and never enter actual usage.
+		if meta.ErrorType != "" && h != nil {
+			h.Record(ctx, 0, metric.WithAttributes(t.boundedMetricAttributes(name, attrs)...))
+		}
+	}
+	switch {
+	case inferenceOperation(meta.Operation):
+		record(InputTokenUsageMetricName, t.metrics.InputTokenUsage, usage.InputTokens)
+		record(OutputTokenUsageMetricName, t.metrics.OutputTokenUsage, usage.OutputTokens)
+	case meta.Operation == profileEmbeddingsOperation:
+		record(EmbeddingsInputTokenUsageMetricName, t.metrics.EmbeddingsInputTokenUsage, usage.InputTokens)
+	}
+}
+
 func (t *Tracker) recordOperationDuration(ctx context.Context, meta Meta) {
 	if t.metrics == nil || meta.Duration <= 0 {
 		return
@@ -440,8 +448,12 @@ func (t *Tracker) recordOperationDuration(ctx context.Context, meta Meta) {
 	histogram := t.metrics.ObservedOperationDuration
 	instrument := ObservedOperationDurationMetricName
 	if meta.interval && meta.locality == ExecutionRemote {
-		histogram = t.metrics.OperationDuration
-		instrument = OperationDurationMetricName
+		switch {
+		case inferenceOperation(meta.Operation):
+			histogram, instrument = t.metrics.InferenceDuration, InferenceDurationMetricName
+		case meta.Operation == profileEmbeddingsOperation:
+			histogram, instrument = t.metrics.EmbeddingsDuration, EmbeddingsDurationMetricName
+		}
 	}
 	if histogram == nil {
 		return
@@ -471,7 +483,7 @@ func metricAttributesFromMeta(meta Meta) ([]attribute.KeyValue, bool) {
 	if meta.ResponseModel != "" {
 		attrs = append(attrs, attribute.Key(ResponseModel).String(meta.ResponseModel))
 	}
-	if meta.ServerAddress != "" {
+	if meta.ServerAddress != "" && meta.ServerPort > 0 {
 		attrs = append(attrs, attribute.Key(ServerAddress).String(meta.ServerAddress))
 	}
 	if meta.ServerPort > 0 {
@@ -511,7 +523,7 @@ func metricMeta(meta Meta, cfg recorderConfig) Meta {
 	if meta.ResponseModel != "" {
 		meta.ResponseModel = metadataWithConfig(ResponseModel, meta.ResponseModel, cfg)
 	}
-	if meta.ServerAddress != "" {
+	if meta.ServerAddress != "" && meta.ServerPort > 0 {
 		meta.ServerAddress = metadataWithConfig(ServerAddress, meta.ServerAddress, cfg)
 	}
 	return meta
@@ -549,5 +561,42 @@ func measurementProvenanceKey(key string) string {
 		return "metry.gen_ai.measurement.video_frames"
 	default:
 		return "metry.gen_ai.measurement.unknown"
+	}
+}
+
+type usageDimension struct {
+	key     string
+	present bool
+	source  Source
+	unit    Unit
+}
+
+func usageDimensions(usage Usage) []usageDimension {
+	return []usageDimension{
+		{InputTokens, usage.InputTokens.Present, usage.InputTokens.Source, usage.InputTokens.Unit},
+		{OutputTokens, usage.OutputTokens.Present, usage.OutputTokens.Source, usage.OutputTokens.Unit},
+		{
+			CacheWriteInputTokens,
+			usage.CacheWriteInputTokens.Present,
+			usage.CacheWriteInputTokens.Source,
+			usage.CacheWriteInputTokens.Unit,
+		},
+		{
+			CacheReadInputTokens,
+			usage.CacheReadInputTokens.Present,
+			usage.CacheReadInputTokens.Source,
+			usage.CacheReadInputTokens.Unit,
+		},
+		{
+			UsageReasoningOutputTokens,
+			usage.ReasoningOutputTokens.Present,
+			usage.ReasoningOutputTokens.Source,
+			usage.ReasoningOutputTokens.Unit,
+		},
+		{AudioSeconds, usage.AudioSeconds.Present, usage.AudioSeconds.Source, usage.AudioSeconds.Unit},
+		{ImageCount, usage.ImageCount.Present, usage.ImageCount.Source, usage.ImageCount.Unit},
+		{UsageVideoSeconds, usage.VideoSeconds.Present, usage.VideoSeconds.Source, usage.VideoSeconds.Unit},
+		{UsageVideoFrames, usage.VideoFrames.Present, usage.VideoFrames.Source, usage.VideoFrames.Unit},
+		{UsageCost, usage.Cost.Present, usage.Cost.Source, usage.Cost.Unit},
 	}
 }

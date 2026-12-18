@@ -19,6 +19,7 @@ func (t *Tracker) RecordStreamingCompletion(
 		return err
 	}
 	meta := event.Meta
+	meta.streaming = true
 	meta.Duration = event.TotalDuration
 	var payload Payload
 	if err := t.RecordInteraction(ctx, meta, payload, event.Usage); err != nil {

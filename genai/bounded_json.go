@@ -108,7 +108,8 @@ func validatePayloadEncodingBounds(payload Payload, input bool) error {
 				return invalidObservation("payload_json", "invalid_encoding")
 			}
 			budget.bytes += len(message.Role)
-			if budget.bytes > maxPayloadInputBytes || !budget.addParts(message.Parts, input) {
+			if budget.bytes > maxPayloadInputBytes || !supportedMessageParts(message.Parts) ||
+				!budget.addParts(message.Parts, input) {
 				return invalidObservation("payload", "input_bounds")
 			}
 		}
@@ -140,7 +141,7 @@ func (b *payloadInputBudget) addParts(items []ContentPart, input bool) bool {
 		return false
 	}
 	for _, part := range items {
-		if !validContentPartStrings(part) {
+		if !validContentPartStrings(part) || (part.Type == payloadToolCallResponseType && len(part.Response) == 0) {
 			return false
 		}
 		if input && mediaBodyIsInline(part) {
@@ -177,7 +178,7 @@ func mediaBodyIsInline(part ContentPart) bool {
 }
 
 func validateToolJSONInput(raw string) error {
-	if len(raw) > maxPayloadInputBytes || !boundedJSONDepth(raw) {
+	if !utf8.ValidString(raw) || len(raw) > maxPayloadInputBytes || !boundedJSONDepth(raw) {
 		return invalidObservation("tool_payload", "input_bounds")
 	}
 	trimmed := strings.TrimSpace(raw)
@@ -194,19 +195,36 @@ func validateToolJSONInput(raw string) error {
 	return nil
 }
 
-func boundedToolJSON(raw string, cfg recorderConfig) (string, error) {
+func structuredTool(raw string, cfg recorderConfig) (attribute.Value, error) {
 	if raw == "" {
-		return "", nil
+		return attribute.Value{}, nil
 	}
 	if err := validateToolJSONInput(raw); err != nil {
-		return "", err
+		return attribute.Value{}, err
 	}
+	var object any = raw
 	if json.Valid([]byte(raw)) {
-		return boundedJSON(json.RawMessage(raw), cfg.PayloadByteLimit())
+		decoded, err := decodePayloadJSON(raw)
+		if err != nil {
+			return attribute.Value{}, err
+		}
+		object = decoded
 	}
-	// Tool inputs may be plain text. Encode them as a JSON string rather than
-	// emitting malformed structured content or silently interpreting fragments.
-	return boundedJSON(raw, cfg.PayloadByteLimit())
+	// Preserve the tool schema's object root, including after whole-value
+	// redaction or hashing. Host-owned objects retain their own keys.
+	if _, ok := object.(map[string]any); !ok {
+		object = map[string]any{"metry.value": object}
+	}
+	limit := cfg.PayloadByteLimit()
+	compact, err := compactStructured(object)
+	if err != nil {
+		return attribute.Value{}, err
+	}
+	encoded, err := boundedJSON(compact, limit)
+	if err != nil {
+		return attribute.Value{}, err
+	}
+	return structuredValue(encoded, limit)
 }
 
 func recordPayloadDiagnostic(span trace.Span, err error) {
@@ -281,6 +299,18 @@ func payloadTruncationKey(channel string) string {
 func validContentPartStrings(part ContentPart) bool {
 	for _, value := range []string{part.Type, part.Content, part.ID, part.Name} {
 		if !utf8.ValidString(value) {
+			return false
+		}
+	}
+	return true
+}
+
+// GenericPart explicitly excludes these types. ContentPart cannot supply
+// the required provider data for the corresponding v0.1.0 branches.
+func supportedMessageParts(parts []ContentPart) bool {
+	for _, part := range parts {
+		switch part.Type {
+		case payloadFileType, "uri", "blob", "server_tool_call", "server_tool_call_response":
 			return false
 		}
 	}

@@ -42,7 +42,7 @@ the finite provider enum and an optional boolean, never arbitrary metadata.
 
 | Host evidence | Mapping / rejection | Export |
 |---|---|---|
-| no measurement | zero `Measurement` | no value or metric write |
+| no measurement | zero `Measurement` | no measured usage. Failed inference and embeddings emit applicable histogram zeros without provenance |
 | known zero | `Observe(0, unit, source)` | typed zero, one observation |
 | partial result | retain only present measurements | no inferred missing total |
 | inclusive input/output | validate unit/source | token totals |

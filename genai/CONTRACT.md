@@ -3,14 +3,14 @@
 `NewContract(options...)` validates the same recorder configuration as
 `NewTrackerFromProvider` without registering SDK instruments. `Tracker.Contract()`
 returns the settings actually installed in that tracker. The zero contract is
-invalid. The schema identity is `metry.genai.semconv.e07f4eb.v1`.
+invalid. The schema identity is `metry.genai.semconv.0.1.0.v1`.
 
 `RawEnabled()` reports permitted raw content capture. `ReferenceRawEnabled()`
 reports raw reference permission independently, including when content capture is
 disabled. The contract exposes detached runtime settings through `Profile()` and the immutable fixed descriptor through `Schema()`. Fields and boundaries cannot configure the schema. `Enumerations()` resolves local error classes. It contains no
 payloads, sanitizer callbacks or credentials. `PayloadChannels()` resolves each
 channel's output byte limit and declares fixed input byte, depth and entry bounds.
-JSON channels use `PayloadByteLimit()`; evaluation reasoning uses `EventTextByteLimit()`,
+Structured channels use `PayloadByteLimit()`; evaluation reasoning uses `EventTextByteLimit()`,
 whether it is carried by a span attribute or a declared event. Text channels use
 UTF-8 wire strings. Defaults are 65536 payload bytes and 4096 event text bytes. Explicit
 payload budgets must range from the minimum `{"truncated":true}` envelope through
@@ -31,10 +31,9 @@ values or fixture error messages. A passing report establishes conformance of th
 covered composition and scenarios; it does not certify arbitrary host exporters
 or prove absence of PII in all host telemetry.
 
-JSON numbers are decoded with `UseNumber` and retain their numeric spelling,
-including integers beyond float64 precision and decimal/exponent notation.
+JSON numbers retain their original spelling until the policy runs. Numeric OTLP fields discard lexical formatting.
 Upstream array channels retain a complete-element prefix with separate truncation
-metadata. Tool extensions may use an envelope, which counts toward depth/node
+metadata. Tool maps may use an envelope, which counts toward depth/node
 bounds; retained numeric values are never rounded. Custom policies
 receive the original `RawMessage` bytes after bounded input validation; their own
 transformations remain host responsibility, while metry bounds their output before
@@ -58,3 +57,92 @@ matching `WithPayloadByteLimit` and `WithEventTextByteLimit`. These declaration
 names do not change the fixed schema or exported telemetry names.
 
 Host-owned usage/outcome/evaluation mapping and portable consumer gates: [integration mapping](INTEGRATION_MAPPING.md).
+
+## GenAI v0.1.0 Development
+
+The upstream subset and metry extensions are enumerated in [SEMANTICS](SEMANTICS.md).
+Use one profile per binary. Only remote inference (chat, generate_content,
+text_completion) and embeddings intervals enter their respective client durations.
+Completed, local and custom durations use the observation extension.
+Only failed inference or embeddings may supply a missing histogram value as zero
+without a source. Known zero has a source. No placeholder changes Usage or billing.
+Each failure retains the bounded error class even during series overflow.
+
+PayloadEvidence carries OTel values. Messages, instructions and documents use
+Slice, tool objects use Map. Text remains string. Measure each structured field
+in UTF-8 bytes of its compact Go encoding/json representation, including delimiters
+and escaping. Enforce the payload limit after numeric conversion too. Validate
+input and policy output before truncation (1 MiB, 4096 nodes, depth 32).
+Retain complete array elements. Reject duplicate object keys, unpaired surrogate escapes, null, malformed UTF-8 and numbers outside
+signed int64 or round-trip decimal binary64 representation with a fixed
+categorical error, without payload fragments or string fallback. Integral
+values must fit int64. Numeric spelling is available to hashing before conversion.
+
+For structured exports use `attribute.Value` from the actual SDK observation.
+A non-object tool value (including plain text and whole-object fingerprints)
+is carried in the extension property `metry.value` of the upstream object.
+A numeric token is limited to 512 bytes with absolute exponent at most 1024.
+Exceeding a conversion bound rejects the payload. Model validation returns
+`ErrInvalidObservation`. Tool rejection omits that field and adds one
+`metry.observation.rejected` event per rejected side, with only fixed field
+and rule codes. No rejected content enters the diagnostic. Input, sanitized
+output and truncation envelopes each respect the node and depth bounds.
+Event text has its own byte limit. The diagnostic for structured conversion
+is under 160 bytes, independent of input length.
+
+Duration checks require positive evidence for the interval. Project
+`metry.gen_ai.execution.locality` or the completed marker from the actual
+span into Fields and Enums. Client model durations require remote locality
+and a provider field. Local and completed observations use only the extension.
+A remote agent also needs the provider field. Choose the instrument by locality.
+Each enum witness must match an observed field. Structured member names are
+case-sensitive. JSON decoding into a Go struct alone cannot prove key identity.
+
+Project every measured field, its source and unit together with Usage. Supply
+the corresponding enum witnesses. A listed series count requires independent
+write evidence and cannot exceed the write count. Retrieval scores use
+Float64 even for whole numbers. These checks apply to isolated fixtures.
+
+The metric error allowlist normalizes metric dimensions only. Span error
+classes use the standard vocabulary plus explicit WithAllowedToolErrorClasses
+extensions. Contract.Enumerations returns this vocabulary as a detached copy.
+
+For model evidence project the exported operation verbatim. The checker
+recognizes protected standard names using the effective operation dimension.
+Custom intervals, including remote ones, own only the extension duration.
+A model carrying causal kind logical can still describe usage on its span,
+but owns no measurement, including failure placeholders. Project it as model
+or as logical with that causal marker. An invocation owns its own duration,
+even when it groups logical work. Its kind must agree with its boundary.
+An error class contradicts an explicitly successful or unset outcome.
+
+Each projected span boundary needs at least one observed span. A zero-valued
+AccountingEvidence cannot serve as proof. Use the metric reader separately
+when tracing is disabled. An observed error.type is failure evidence even if
+the optional status extension is absent. For structured JSON the OTLP numeric
+type for every integral value is Int64. Retrieval score is a separate Float64
+field. Protected operation dimensions must not allow a custom literal equal
+to the fingerprint of a hidden standard model operation. Remove the conflicting
+literal or explicitly permit both names before creating the recorder.
+
+For inference set OperationResult.Streaming on known streaming responses,
+including cancellations before the first token. Both this pointer and
+RecordStreamingCompletion identify a streaming request. Only these explicit
+facts set gen_ai.request.stream=true. An empty tool CallID means the
+provider supplied no identifier. Extra attributes cannot set either field.
+
+For inference, project the stream field whenever claiming TTFT or derived
+streaming measurements. Per span there is at most one write to each of these
+instruments. Derived rates require first-token evidence and output usage.
+Mean interval additionally requires more than one output token. Tool payload
+fields belong to the tool boundary, retrieval fields to retrieval, and model
+messages to model observations. Model errors use the model outcome vocabulary.
+
+Project locality for every invocation. A hosted agent ID requires remote
+locality, a local agent ID requires local locality, and workflow identifiers
+belong only to a local workflow. Never translate one of these IDs into another.
+
+Only a model span may carry Usage and its provenance, including quantities
+with no dedicated metric. Tool accounting means tool interval only. Do not
+copy model usage onto an execute_tool, retrieval, evaluation or invocation
+span. Metric dimensions and event-only fields are not span evidence.

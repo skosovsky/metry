@@ -43,9 +43,15 @@ func TestConformanceRecognizedContentVocabulary(t *testing.T) {
 	for _, value := range []string{
 		`[{"type":"text","content":""}]`,
 		`[{"type":"tool_call","name":"lookup","arguments":[9007199254740993]}]`,
-		`[{"type":"tool_call_response","response":null}]`,
+		`[{"type":"tool_call_response","response":{}}]`,
 	} {
-		assert.True(t, validPayloadEvidence(contract, PayloadEvidence{Attribute: SystemInstructions, Value: value}))
+		assert.True(
+			t,
+			validPayloadEvidence(
+				contract,
+				PayloadEvidence{Attribute: SystemInstructions, Value: fixtureValue(t, value)},
+			),
+		)
 	}
 	for _, value := range []string{
 		`[{"type":"text","text":"old"}]`,
@@ -53,7 +59,13 @@ func TestConformanceRecognizedContentVocabulary(t *testing.T) {
 		`[{"type":"tool_call_response","result":true}]`,
 		`{"data":[],"truncated":true}`,
 	} {
-		assert.False(t, validPayloadEvidence(contract, PayloadEvidence{Attribute: SystemInstructions, Value: value}))
+		assert.False(
+			t,
+			validPayloadEvidence(
+				contract,
+				PayloadEvidence{Attribute: SystemInstructions, Value: fixtureValue(t, value)},
+			),
+		)
 	}
 }
 
@@ -68,7 +80,7 @@ func TestConformanceTruncationMarkerRequiresItsArrayChannel(t *testing.T) {
 		completePayloadEvidence(
 			contract,
 			[]ProfileField{marker, channel},
-			[]PayloadEvidence{{Attribute: InputMessages, Value: "[]"}},
+			[]PayloadEvidence{{Attribute: InputMessages, Value: fixtureValue(t, "[]")}},
 		),
 	)
 	marker.Encoding = EncodingString
@@ -77,7 +89,7 @@ func TestConformanceTruncationMarkerRequiresItsArrayChannel(t *testing.T) {
 		completePayloadEvidence(
 			contract,
 			[]ProfileField{marker, channel},
-			[]PayloadEvidence{{Attribute: InputMessages, Value: "[]"}},
+			[]PayloadEvidence{{Attribute: InputMessages, Value: fixtureValue(t, "[]")}},
 		),
 	)
 }

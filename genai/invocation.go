@@ -42,14 +42,15 @@ type InvocationResult struct {
 
 // InvocationHandle records one interval and owns no business execution state.
 type InvocationHandle struct {
-	mu       sync.Mutex
-	finished bool
-	tracker  *Tracker
-	ctx      context.Context
-	span     trace.Span
-	started  time.Time
-	kind     string
-	locality ExecutionLocality
+	mu         sync.Mutex
+	finished   bool
+	tracker    *Tracker
+	ctx        context.Context
+	span       trace.Span
+	started    time.Time
+	kind       string
+	dimensions []attribute.KeyValue
+	locality   ExecutionLocality
 }
 
 func (t *Tracker) StartAgent(
@@ -155,7 +156,7 @@ func startAgent(
 			)
 		}
 	}
-	return startInvocation(ctx, t, "agent", "invoke_agent", name, invocation.Locality, attrs, options)
+	return startInvocation(ctx, t, agentBoundary, "invoke_agent", name, invocation.Locality, attrs, options)
 }
 
 func startWorkflow(
@@ -176,10 +177,10 @@ func startWorkflow(
 	var attrs []attribute.KeyValue
 	name := invocation.Name
 	if t != nil {
-		name = metadataWithConfig(WorkflowName, name, t.cfg)
+		name = metadataWithConfig(AgentName, name, t.cfg)
 		attrs = invocationAttributes(
 			t,
-			WorkflowName,
+			AgentName,
 			name,
 			WorkflowID,
 			invocation.ID,
@@ -188,7 +189,7 @@ func startWorkflow(
 			invocation.ConversationID,
 		)
 	}
-	return startInvocation(ctx, t, "workflow", "invoke_workflow", name, ExecutionLocal, attrs, options)
+	return startInvocation(ctx, t, workflowBoundary, "invoke_workflow", name, ExecutionLocal, attrs, options)
 }
 
 func validateInvocation(name string, refs ...string) error {
@@ -238,6 +239,7 @@ func startInvocation(
 	}
 	started := time.Now()
 	var span trace.Span
+	var dimensions []attribute.KeyValue
 	if t != nil {
 		attrs = append(
 			attrs,
@@ -245,6 +247,12 @@ func startInvocation(
 			attribute.String(InvocationKindKey, kind),
 			attribute.String(ExecutionLocalityKey, string(locality)),
 		)
+		for _, kv := range attrs {
+			switch kv.Key {
+			case OperationName, ProviderName, AgentName:
+				dimensions = append(dimensions, kv)
+			}
+		}
 		attrs = append(attrs, options.Identity.attributes(t.cfg)...)
 		predecessor := options.Predecessor
 		if predecessor == "" {
@@ -269,7 +277,7 @@ func startInvocation(
 		ctx:      ctx,
 		span:     span,
 		started:  started,
-		kind:     kind,
+		kind:     kind, dimensions: dimensions,
 		locality: locality,
 	}, nil
 }
@@ -294,7 +302,7 @@ func (h *InvocationHandle) Finish(result InvocationResult) error {
 	if h.tracker != nil {
 		finished := time.Now()
 		applyOutcome(h.span, status, class)
-		h.recordDuration(finished.Sub(h.started), status)
+		h.recordDuration(finished.Sub(h.started), status, class)
 		h.span.End(trace.WithTimestamp(finished))
 	}
 	return nil
@@ -305,8 +313,8 @@ func (h *InvocationHandle) Close() error {
 	return h.Finish(InvocationResult{Status: OperationStatusUnset, Err: nil, ErrorClass: ""})
 }
 
-func (h *InvocationHandle) recordDuration(elapsed time.Duration, status string) {
-	if h.tracker.metrics == nil || h.tracker.metrics.InvocationDuration == nil {
+func (h *InvocationHandle) recordDuration(elapsed time.Duration, status, class string) {
+	if h.tracker.metrics == nil {
 		return
 	}
 	attrs := []attribute.KeyValue{
@@ -314,9 +322,20 @@ func (h *InvocationHandle) recordDuration(elapsed time.Duration, status string) 
 		attribute.String(ExecutionLocalityKey, string(h.locality)),
 		attribute.String(OperationStatus, status),
 	}
-	h.tracker.metrics.InvocationDuration.Record(
+	attrs = append(attrs, h.dimensions...)
+	if class != "" {
+		attrs = append(attrs, attribute.String(ErrorType, class))
+	}
+	name, hist := InvokeAgentDurationMetricName, h.tracker.metrics.InvokeAgentDuration
+	if h.locality == ExecutionRemote {
+		name, hist = ClientInvokeAgentDurationMetricName, h.tracker.metrics.ClientInvokeAgentDuration
+	}
+	if hist == nil {
+		return
+	}
+	hist.Record(
 		h.ctx,
 		elapsed.Seconds(),
-		metric.WithAttributes(h.tracker.boundedMetricAttributes(InvocationDurationMetricName, attrs)...),
+		metric.WithAttributes(h.tracker.boundedMetricAttributes(name, attrs)...),
 	)
 }

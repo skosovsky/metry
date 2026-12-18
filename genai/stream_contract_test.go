@@ -77,8 +77,16 @@ func TestAbortedStreamDoesNotInferMissingTotal(t *testing.T) {
 	flushTestProvider(t, provider)
 	metrics := metrytest.CollectResourceMetrics(t, provider, metricExporter)
 	// Assert.
-	metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: InputTokenUsageMetricName})
-	metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: OutputTokenUsageMetricName})
+	for _, name := range []string{InputTokenUsageMetricName, OutputTokenUsageMetricName} {
+		hist := metrytest.FindInt64Histogram(t, metrics, metrytest.MetricSelector{Name: name})
+		require.Len(t, hist.DataPoints, 1)
+		point := hist.DataPoints[0]
+		require.Equal(t, uint64(1), point.Count)
+		require.Zero(t, point.Sum)
+		require.Equal(t, uint64(1), point.BucketCounts[0])
+		require.Equal(t, "stream_aborted", testutil.SpanStringAttr(t, point.Attributes, ErrorType))
+		require.False(t, point.Attributes.HasValue(usageSourceKey))
+	}
 	metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: CostMetricName})
 	metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: TTFTMetricName})
 	span := traceExporter.GetSpans()[0]
@@ -103,7 +111,7 @@ func TestInvalidStreamIntervalsRejectBeforeRecording(t *testing.T) {
 		require.ErrorIs(t, err, ErrInvalidObservation)
 		metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: InputTokenUsageMetricName})
 		metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: OutputTokenUsageMetricName})
-		metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: OperationDurationMetricName})
+		metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: InferenceDurationMetricName})
 		metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: ObservedOperationDurationMetricName})
 	}
 }
@@ -148,7 +156,7 @@ func TestCompletedOperationValidatesTimingsIncludingNoop(t *testing.T) {
 	require.Empty(t, traceExporter.GetSpans())
 	metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: InputTokenUsageMetricName})
 	metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: OutputTokenUsageMetricName})
-	metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: OperationDurationMetricName})
+	metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: InferenceDurationMetricName})
 	metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: ObservedOperationDurationMetricName})
 }
 
@@ -221,7 +229,13 @@ func TestCancelledStreamPreservesObservedFirstTokenWithoutFinalUsage(t *testing.
 			for _, key := range []string{InputTokens, OutputTokens, UsageCost} {
 				require.False(t, testutil.SpanStubHasAttr(spans[0], key))
 			}
-			for _, name := range []string{InputTokenUsageMetricName, OutputTokenUsageMetricName, CostMetricName, DerivedOutputTokensPerSecondMetricName, DerivedMeanOutputTokenIntervalMetricName} {
+			for _, name := range []string{InputTokenUsageMetricName, OutputTokenUsageMetricName} {
+				hist := metrytest.FindInt64Histogram(t, metrics, metrytest.MetricSelector{Name: name})
+				require.Len(t, hist.DataPoints, 1)
+				require.Zero(t, hist.DataPoints[0].Sum)
+				require.Equal(t, "cancelled", testutil.SpanStringAttr(t, hist.DataPoints[0].Attributes, ErrorType))
+			}
+			for _, name := range []string{CostMetricName, DerivedOutputTokensPerSecondMetricName, DerivedMeanOutputTokenIntervalMetricName} {
 				metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: name})
 			}
 			require.InDelta(

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"math"
 	"unicode/utf8"
+
+	"go.opentelemetry.io/otel/attribute"
 )
 
 // The selected upstream document schema permits these explicitly declared extensions.
@@ -56,4 +58,35 @@ func protectRetrievalDocuments(documents []retrievalDocumentWire, cfg recorderCo
 
 func boundedRetrievalReference(value string) bool {
 	return len(value) <= maxIdentityBytes && utf8.ValidString(value)
+}
+
+// A host relevance score is already a finite double. Preserve its SDK type
+// even if its shortest JSON notation looks like an integer.
+func structuredDocuments(documents []retrievalDocumentWire, limit int) (attribute.Value, bool, error) {
+	encoded, truncated, err := boundedJSONArray(documents, limit)
+	if err != nil {
+		return attribute.Value{}, false, err
+	}
+	var retained []retrievalDocumentWire
+	if json.Unmarshal([]byte(encoded), &retained) != nil {
+		return attribute.Value{}, false, invalidObservation("retrieval_document", "invalid_encoding")
+	}
+	items := make([]attribute.Value, 0, len(retained))
+	for _, doc := range retained {
+		var attrs []attribute.KeyValue
+		if doc.ID != "" {
+			attrs = append(attrs, attribute.String("id", doc.ID))
+		}
+		if doc.Version != "" {
+			attrs = append(attrs, attribute.String("metry.document.version", doc.Version))
+		}
+		if doc.Digest != "" {
+			attrs = append(attrs, attribute.String("metry.document.digest", doc.Digest))
+		}
+		if doc.Score != nil {
+			attrs = append(attrs, attribute.Float64("score", *doc.Score))
+		}
+		items = append(items, attribute.MapValue(attrs...))
+	}
+	return attribute.SliceValue(items...), truncated, nil
 }

@@ -20,7 +20,7 @@ func TestRecorder_ForProvider_RecordOperationBindsProvider(t *testing.T) {
 
 	err := recorder.RecordOperation(
 		context.Background(),
-		Operation{Locality: ExecutionRemote, Name: "expand_query", Model: "model"},
+		Operation{Locality: ExecutionRemote, Name: "chat", Model: "model"},
 		OperationResult{
 			Status:   OperationStatusOK,
 			Duration: 2 * time.Second,
@@ -61,7 +61,7 @@ func TestRecorder_RecordOperation_DefaultsProviderWhenUnbound(t *testing.T) {
 
 	err := recorder.RecordOperation(
 		context.Background(),
-		Operation{Locality: ExecutionRemote, Name: "expand_query", Model: "model"},
+		Operation{Locality: ExecutionRemote, Name: "chat", Model: "model"},
 		OperationResult{
 			Status:   OperationStatusOK,
 			Duration: time.Second,
@@ -117,8 +117,8 @@ func TestRecorder_HostEnrichmentAndStreamingMetrics(t *testing.T) {
 	handler := testutil.SpanByName(t, spans, "chat-handler")
 	completed := testutil.SpanByName(t, spans, "chat")
 	assert.Equal(t, "completed", testutil.SpanStubStringAttr(t, completed, "metry.observation.kind"))
-	assert.Contains(t, testutil.SpanStubStringAttr(t, handler, InputMessages), "question")
-	assert.Contains(t, testutil.SpanStubStringAttr(t, handler, OutputMessages), "answer")
+	assert.Contains(t, exportedPayload(t, handler, InputMessages), "question")
+	assert.Contains(t, exportedPayload(t, handler, OutputMessages), "answer")
 	assert.False(t, testutil.SpanStubHasAttr(handler, ProviderName))
 	assert.Equal(t, "gemini", testutil.SpanStubStringAttr(t, completed, ProviderName))
 

@@ -49,17 +49,19 @@ func startTool(
 	attrs := []attribute.KeyValue{
 		attribute.Key(OperationName).String(profileToolOperation),
 		attribute.Key(ToolName).String(toolName),
-		attribute.Key(ToolCallID).String(referenceWithConfig(call.CallID, t.cfg)),
+	}
+	if call.CallID != "" {
+		attrs = append(attrs, attribute.String(ToolCallID, referenceWithConfig(call.CallID, t.cfg)))
 	}
 	var payloadErr error
 	if t.cfg.RecordPayloads() && call.Arguments != "" {
 		payloadErr = validateToolJSONInput(call.Arguments)
 		if payloadErr == nil {
 			call = t.cfg.PayloadPolicy().SanitizeToolCall(call)
-			var encoded string
-			encoded, payloadErr = boundedToolJSON(call.Arguments, t.cfg)
-			if encoded != "" {
-				attrs = append(attrs, attribute.String(ToolCallArguments, encoded))
+			var encoded attribute.Value
+			encoded, payloadErr = structuredTool(call.Arguments, t.cfg)
+			if encoded.Type() != attribute.EMPTY {
+				attrs = append(attrs, attribute.KeyValue{Key: ToolCallArguments, Value: encoded})
 			}
 		}
 	}
@@ -95,11 +97,14 @@ func (h *ToolHandle) Finish(result ToolResult) error {
 	}
 	h.finished = true
 	if h.tracker != nil {
-		h.tracker.recordToolPayloadResult(h.span, result)
+		if status == OperationStatusOK {
+			h.tracker.recordToolPayloadResult(h.span, result)
+		}
 		h.span.SetAttributes(attribute.Bool(ToolError, status == OperationStatusError))
 		applyOutcome(h.span, status, errorType)
-		h.tracker.recordToolDuration(h.ctx, h.toolName, time.Since(h.startedAt), status, errorType)
-		h.span.End()
+		finished := time.Now()
+		h.tracker.recordToolDuration(h.ctx, h.toolName, finished.Sub(h.startedAt), status, errorType)
+		h.span.End(trace.WithTimestamp(finished))
 	}
 	return nil
 }
@@ -118,13 +123,13 @@ func (t *Tracker) recordToolPayloadResult(span trace.Span, result ToolResult) {
 		return
 	}
 	result = t.cfg.PayloadPolicy().SanitizeToolResult(result)
-	encoded, err := boundedToolJSON(result.Result, t.cfg)
+	encoded, err := structuredTool(result.Result, t.cfg)
 	if err != nil {
 		recordPayloadDiagnostic(span, err)
 		return
 	}
-	if encoded != "" {
-		span.SetAttributes(attribute.String(ToolCallResult, encoded))
+	if encoded.Type() != attribute.EMPTY {
+		span.SetAttributes(attribute.KeyValue{Key: ToolCallResult, Value: encoded})
 	}
 }
 

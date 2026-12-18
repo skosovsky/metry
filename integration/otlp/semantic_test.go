@@ -31,8 +31,8 @@ import (
 const (
 	semanticSentinel = "private-wire-sentinel-never-export"
 	semanticScope    = "metry/genai"
-	semanticVersion  = "semconv-genai-e07f4eb+metry-v1"
-	semanticSchema   = "https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev"
+	semanticVersion  = "semconv-genai-0.1.0+metry-v1"
+	semanticSchema   = "https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev"
 	resourceSchema   = "https://opentelemetry.io/schemas/1.45.0"
 	fixtureDuration  = 100 * time.Millisecond
 	fixtureCost      = 0.125
@@ -99,7 +99,7 @@ func TestIntegrationPublicAPI_OTLPGenAISemantics(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
 	tracker, err := genai.NewTrackerFromProvider(provider, genai.WithPayloadPolicy(genai.RedactPayloadPolicy()))
 	require.NoError(t, err)
-	require.Equal(t, "metry.genai.semconv.e07f4eb.v1", tracker.Contract().Schema().ID())
+	require.Equal(t, "metry.genai.semconv.0.1.0.v1", tracker.Contract().Schema().ID())
 	parentCtx, endParent, err := provider.StartSpan(ctx, "semantic-host", "origin")
 	require.NoError(t, err)
 	origin, err := metry.NewAsyncHandle(parentCtx)
@@ -180,7 +180,9 @@ func TestIntegrationPublicAPI_OTLPGenAISemantics(t *testing.T) {
 	for _, key := range []string{genai.InputTokens, genai.OutputTokens, genai.UsageCost} {
 		require.Nil(t, wireAttribute(unknown.GetAttributes(), key))
 	}
-	require.Contains(t, wireAttribute(known.GetAttributes(), genai.InputMessages).GetStringValue(), "[redacted]")
+	message := singleMap(t, wireAttribute(known.GetAttributes(), "gen_ai.input.messages"))
+	part := singleMap(t, wireAttribute(message, "parts"))
+	require.Equal(t, "[redacted]", wireAttribute(part, "content").GetStringValue())
 	require.Contains(t, wireAttribute(unknown.GetAttributes(), genai.RequestModel).GetStringValue(), "sha256:")
 	instruments := decodedSemanticMetrics(t, received.metrics, sdkResource)
 	assertWireHistogram(t, instruments, genai.InputTokenUsageMetricName, "{token}", 0, "measured")
@@ -297,8 +299,24 @@ func assertWireHistogram(
 		metricpb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE,
 		histogram.GetAggregationTemporality(),
 	)
-	require.Len(t, histogram.GetDataPoints(), 1)
-	point := histogram.GetDataPoints()[0]
+	points := histogram.GetDataPoints()
+	if source != "" {
+		require.Len(t, points, 2)
+		if wireAttribute(points[0].GetAttributes(), "error.type") != nil {
+			points = []*metricpb.HistogramDataPoint{points[1], points[0]}
+		}
+		failed := points[1]
+		require.Equal(t, "cancelled", wireAttribute(failed.GetAttributes(), "error.type").GetStringValue())
+		require.Nil(t, wireAttribute(failed.GetAttributes(), "metry.usage.source"))
+		require.Equal(t, uint64(1), failed.GetCount())
+		require.NotNil(t, failed.Sum)
+		require.Zero(t, failed.GetSum())
+		require.Equal(t, uint64(1), failed.GetBucketCounts()[0])
+		require.Equal(t, points[0].GetExplicitBounds(), failed.GetExplicitBounds())
+	} else {
+		require.Len(t, points, 1)
+	}
+	point := points[0]
 	require.Equal(t, uint64(1), point.GetCount())
 	require.NotNil(t, point.Sum)
 	require.InDelta(t, want, point.GetSum(), 1e-9)
@@ -311,4 +329,121 @@ func assertWireHistogram(
 	if source != "" {
 		require.Equal(t, source, wireAttribute(point.GetAttributes(), "metry.usage.source").GetStringValue())
 	}
+}
+
+func singleMap(t *testing.T, v *commonpb.AnyValue) []*commonpb.KeyValue {
+	t.Helper()
+	values := v.GetArrayValue().GetValues()
+	require.Len(t, values, 1)
+	require.NotNil(t, values[0].GetKvlistValue())
+	return values[0].GetKvlistValue().GetValues()
+}
+
+func TestIntegrationPublicAPI_GenAIProfileWire(t *testing.T) {
+	// Arrange.
+	received := &semanticReceiver{}
+	provider := transportProvider(t, http.HandlerFunc(received.serve))
+	tracker, err := genai.NewTrackerFromProvider(provider, genai.WithRawPayloads())
+	require.NoError(t, err)
+	ctx := t.Context()
+	recorder := tracker.Recorder().ForProvider("openai")
+	const numbers = `{"values":[9007199254740992,9007199254740993,0.125,1.5e2,true,"λ"]}`
+	payload := genai.Payload{
+		InputMessages: []genai.Message{
+			{
+				Role:  "assistant",
+				Parts: []genai.ContentPart{{Type: "tool_call", Name: "lookup", Arguments: []byte(numbers)}},
+			},
+		},
+	}
+	// Act.
+	for _, op := range []genai.Operation{{Name: "chat", Locality: genai.ExecutionRemote}, {Name: "embeddings", Locality: genai.ExecutionRemote}, {Name: "chat", Locality: genai.ExecutionLocal}, {Name: "custom", Locality: genai.ExecutionRemote}} {
+		_, handle, startErr := recorder.StartOperation(ctx, op, genai.RecordingOptions{})
+		require.NoError(t, startErr)
+		require.NoError(t, handle.Finish(genai.OperationResult{Status: genai.OperationStatusOK, Payload: payload}))
+	}
+	require.NoError(
+		t,
+		recorder.RecordOperation(
+			ctx,
+			genai.Operation{Name: "chat"},
+			genai.OperationResult{Status: genai.OperationStatusOK, Duration: time.Second},
+		),
+	)
+	_, tool, err := recorder.StartTool(ctx, genai.ToolCall{Name: "lookup", Arguments: numbers})
+	require.NoError(t, err)
+	require.NoError(t, tool.Finish(genai.ToolResult{Status: genai.OperationStatusOK, Result: numbers}))
+	require.NoError(t, provider.ForceFlush(ctx))
+	// Assert.
+	received.mu.Lock()
+	defer received.mu.Unlock()
+	assertProfileDurations(t, received.metrics)
+	messages, tools := 0, 0
+	for _, packet := range received.traces {
+		request := &collectortrace.ExportTraceServiceRequest{}
+		require.NoError(t, proto.Unmarshal(packet, request))
+		for _, resource := range request.GetResourceSpans() {
+			for _, scope := range resource.GetScopeSpans() {
+				assertWireScope(t, scope.GetScope(), scope.GetSchemaUrl())
+				for _, span := range scope.GetSpans() {
+					attrs := span.GetAttributes()
+					if input := wireAttribute(attrs, "gen_ai.input.messages"); input != nil {
+						messages++
+						part := singleMap(t, wireAttribute(singleMap(t, input), "parts"))
+						assertWireNumbers(t, wireAttribute(part, "arguments"))
+					}
+					if span.GetName() == "execute_tool lookup" {
+						tools++
+						assertWireNumbers(t, wireAttribute(attrs, "gen_ai.tool.call.arguments"))
+						assertWireNumbers(t, wireAttribute(attrs, "gen_ai.tool.call.result"))
+					}
+				}
+			}
+		}
+	}
+	require.Equal(t, 4, messages)
+	require.Equal(t, 1, tools)
+}
+
+func assertWireNumbers(t *testing.T, object *commonpb.AnyValue) {
+	t.Helper()
+	values := wireAttribute(object.GetKvlistValue().GetValues(), "values").GetArrayValue().GetValues()
+	require.Len(t, values, 6)
+	require.Equal(t, int64(9007199254740992), values[0].GetIntValue())
+	require.Equal(t, int64(9007199254740993), values[1].GetIntValue())
+	require.InDelta(t, 0.125, values[2].GetDoubleValue(), 0)
+	require.Equal(t, int64(150), values[3].GetIntValue())
+	require.True(t, values[4].GetBoolValue())
+	require.Equal(t, "λ", values[5].GetStringValue())
+}
+
+func assertProfileDurations(t *testing.T, packets [][]byte) {
+	t.Helper()
+	counts := map[string]uint64{}
+	for _, packet := range packets {
+		request := &collectormetric.ExportMetricsServiceRequest{}
+		require.NoError(t, proto.Unmarshal(packet, request))
+		for _, resource := range request.GetResourceMetrics() {
+			for _, scope := range resource.GetScopeMetrics() {
+				assertWireScope(t, scope.GetScope(), scope.GetSchemaUrl())
+				for _, m := range scope.GetMetrics() {
+					require.Equal(t, "s", m.GetUnit())
+					for _, point := range m.GetHistogram().GetDataPoints() {
+						require.Positive(t, point.GetSum())
+						counts[m.GetName()] += point.GetCount()
+					}
+				}
+			}
+		}
+	}
+	require.Equal(
+		t,
+		map[string]uint64{
+			"gen_ai.client.inference.duration":  1,
+			"gen_ai.client.embeddings.duration": 1,
+			"metry.gen_ai.operation.duration":   3,
+			"gen_ai.execute_tool.duration":      1,
+		},
+		counts,
+	)
 }

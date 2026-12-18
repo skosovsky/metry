@@ -135,7 +135,7 @@ does not cover arbitrary host attributes or downstream collector transformations
 GenAI export-oracle/conformance fixtures cover their declared scenarios; neither layer
 certifies arbitrary host attributes, custom exporters or external collector
 transformations. [CONTRACT.md](genai/CONTRACT.md) defines independent expected
-facts and exported witnesses for schema `metry.genai.semconv.e07f4eb.v1`.
+facts and exported witnesses for schema `metry.genai.semconv.0.1.0.v1`.
 
 ## Clear-break migration
 
@@ -166,8 +166,8 @@ service.version and deployment.environment.name override detected values.
 telemetry.sdk.language is go. Omitted optional values retain the SDK defaults.
 Merge errors abort construction before exporter ownership transfers.
 
-The GenAI instrumentation scope independently identifies e07f4eb with
-`https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev`.
+The GenAI instrumentation scope independently identifies 0.1.0 with
+`https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev`.
 Compare resource and scope schema URLs separately when migrating collectors.
 
 For an application using `metry.New(ctx, metry.WithServiceName("shop"))`,

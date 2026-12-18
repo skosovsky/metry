@@ -177,8 +177,21 @@ func projectModelAccounting(
 			duration += finalDuration
 		}
 	}
-	expected := []AccountingMeasurement{{Instrument: OperationDurationMetricName, Count: count, Total: duration}}
-	actual := []AccountingMeasurement{projectFloatAccounting(t, metrics, OperationDurationMetricName)}
+	expected := []AccountingMeasurement{{Instrument: InferenceDurationMetricName, Count: count, Total: duration}}
+	actual := []AccountingMeasurement{projectFloatAccounting(t, metrics, InferenceDurationMetricName)}
+	if scenario == "cancel" {
+		hist := metrytest.FindInt64Histogram(t, metrics, metrytest.MetricSelector{Name: InputTokenUsageMetricName})
+		require.Len(t, hist.DataPoints, 1)
+		expected = append(expected, AccountingMeasurement{Instrument: InputTokenUsageMetricName, Count: 1})
+		actual = append(
+			actual,
+			AccountingMeasurement{
+				Instrument:   InputTokenUsageMetricName,
+				Count:        hist.DataPoints[0].Count,
+				IntegerTotal: hist.DataPoints[0].Sum,
+			},
+		)
+	}
 	if scenario == "stream" {
 		require.Positive(t, finalDuration)
 		expected = append(
@@ -260,7 +273,7 @@ func projectLifecycleWire(t *testing.T, profile Profile, spans tracetest.SpanStu
 				if _, controlled := testContract(profile, false).payloadChannel(string(attr.Key)); controlled {
 					projection.Payloads = append(
 						projection.Payloads,
-						PayloadEvidence{Attribute: string(attr.Key), Value: attr.Value.AsString()},
+						PayloadEvidence{Attribute: string(attr.Key), Value: attr.Value},
 					)
 				}
 			}
@@ -287,16 +300,44 @@ func projectLifecycleAttribute(
 	}
 	item.Fields = append(item.Fields, field)
 	if _, controlled := testContract(profile, false).payloadChannel(field.Name); controlled {
-		item.Payloads = append(item.Payloads, PayloadEvidence{Attribute: field.Name, Value: attr.Value.AsString()})
+		item.Payloads = append(item.Payloads, PayloadEvidence{Attribute: field.Name, Value: attr.Value})
 	}
 	if string(attr.Key) == OutputTokens {
 		require.Equal(t, attribute.INT64, attr.Value.Type())
 		item.Usage.OutputTokens = Observe(int(attr.Value.AsInt64()), field.Unit,
 			Source(testutil.SpanStubStringAttr(t, span, measurementProvenanceKey(OutputTokens)+".source")))
 	}
-	for _, enum := range effectiveEnumerations(profile) {
+	for _, enum := range testContract(profile, false).Enumerations() {
 		if enum.Name == field.Name {
 			item.Enums = append(item.Enums, ObservedEnum{Name: field.Name, Value: attr.Value.AsString()})
 		}
 	}
+}
+
+func TestSpanErrorsIndependentOfMetricAllowlist(t *testing.T) {
+	// Arrange.
+	profile := DefaultProfile()
+	profile.SeriesBudget = minSeriesBudget
+	for i, d := range profile.Dimensions {
+		if d.Key == ErrorType {
+			profile.Dimensions[i].Values = []string{"unknown", "timeout"}
+		}
+	}
+	contract, err := NewContract(WithProfile(profile))
+	require.NoError(t, err)
+	declaration := AdapterDeclaration{
+		ProfileID:  Schema().ID(),
+		Mapping:    Schema().Mapping(),
+		Boundaries: []string{profileModelBoundary, payloadToolRole},
+	}
+	// Act.
+	obs := lifecycleExporterFixture(t, profile, "cancel")
+	report, err := CheckConformance(
+		contract,
+		[]AdapterDeclaration{declaration},
+		func() ([]ObservedBoundary, error) { return obs, nil },
+	)
+	// Assert.
+	require.NoError(t, err)
+	require.True(t, report.Passed())
 }

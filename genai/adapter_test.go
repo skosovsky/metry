@@ -63,8 +63,8 @@ func TestRecordModelInteraction_HappyPath_MatchesDirectRecordInteraction(t *test
 	assert.Equal(t, "openai", testutil.SpanStubStringAttr(t, spans[0], ProviderName))
 	assert.Equal(t, int64(10), testutil.SpanStubInt64Attr(t, spans[0], InputTokens))
 	assert.Equal(t, int64(20), testutil.SpanStubInt64Attr(t, spans[0], OutputTokens))
-	assert.Contains(t, testutil.SpanStubStringAttr(t, spans[0], InputMessages), "hi")
-	assert.Contains(t, testutil.SpanStubStringAttr(t, spans[0], OutputMessages), "hello")
+	assert.Contains(t, exportedPayload(t, spans[0], InputMessages), "hi")
+	assert.Contains(t, exportedPayload(t, spans[0], OutputMessages), "hello")
 
 	rm := metrytest.CollectResourceMetrics(t, provider, memMetric)
 	assert.InDelta(

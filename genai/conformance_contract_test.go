@@ -7,10 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/skosovsky/metry/metrytest"
-	"github.com/skosovsky/metry/testutil"
 )
 
 func TestConformanceUsesExportedEffectiveJSONBudgets(t *testing.T) {
@@ -43,7 +44,8 @@ func TestConformanceUsesExportedEffectiveJSONBudgets(t *testing.T) {
 				flushTestProvider(t, provider)
 				spans := exporter.GetSpans()
 				require.Len(t, spans, 1)
-				value := testutil.SpanStubStringAttr(t, spans[0], channel)
+				wire := metrytest.StructuredAttr(t, spans[0], channel)
+				value := metrytest.CompactPayload(t, wire)
 				contract := tracker.Contract()
 				operationField, _ := declaredField(OperationName)
 				payloadField, _ := declaredField(channel)
@@ -51,8 +53,11 @@ func TestConformanceUsesExportedEffectiveJSONBudgets(t *testing.T) {
 					Boundary:   boundary,
 					Operation:  operation,
 					Fields:     []ProfileField{operationField, payloadField},
-					Payloads:   []PayloadEvidence{{Attribute: channel, Value: value}},
+					Payloads:   []PayloadEvidence{{Attribute: channel, Value: wire}},
 					Accounting: &AccountingEvidence{ExpectedSpans: 1, ActualSpans: 1},
+				}
+				if boundary == payloadToolRole {
+					addToolEvidence(&observed)
 				}
 				declarations := []AdapterDeclaration{
 					{ProfileID: Schema().ID(), Mapping: Schema().Mapping(), Boundaries: []string{boundary}},
@@ -86,15 +91,16 @@ func TestConformanceEventPayloadRequiresActualEvidenceAndLocalBudget(t *testing.
 			require.NoError(t, err)
 			observed := zeroAccountingObservation()
 			field, _ := declaredField(EvaluationExplanation)
+			metricName, _ := declaredField(EvaluationMetricName)
 			event := ObservedEvent{
 				Name:     "gen_ai.evaluation.result",
 				Owner:    "metry.genai",
-				Fields:   []ProfileField{field},
-				Payloads: []PayloadEvidence{{Attribute: EvaluationExplanation, Value: "abc"}},
+				Fields:   []ProfileField{field, metricName},
+				Payloads: []PayloadEvidence{{Attribute: EvaluationExplanation, Value: attribute.StringValue("abc")}},
 			}
 			switch scenario {
 			case "oversize":
-				event.Payloads[0].Value = "abcd"
+				event.Payloads[0].Value = attribute.StringValue("abcd")
 			case "missing":
 				event.Payloads = nil
 			case "duplicate":
@@ -142,10 +148,10 @@ func TestConformanceExporterDerivedEvaluationLabelBudget(t *testing.T) {
 		if _, controlled := contract.payloadChannel(field.Name); controlled {
 			observed.Payloads = append(
 				observed.Payloads,
-				PayloadEvidence{Attribute: field.Name, Value: attr.Value.AsString()},
+				PayloadEvidence{Attribute: field.Name, Value: attr.Value},
 			)
 		}
-		for _, enum := range effectiveEnumerations(profile) {
+		for _, enum := range testContract(profile, false).Enumerations() {
 			if enum.Name == field.Name {
 				observed.Enums = append(observed.Enums, ObservedEnum{Name: field.Name, Value: attr.Value.AsString()})
 			}
@@ -189,7 +195,10 @@ func TestConformanceJSONEvidenceEnforcesStructuralNodeBudget(t *testing.T) {
 					encoded = `{"truncated":true,"data":` + encoded + `}`
 				}
 				// Act.
-				valid := validPayloadEvidence(contract, PayloadEvidence{Attribute: channel, Value: encoded})
+				valid := validPayloadEvidence(
+					contract,
+					PayloadEvidence{Attribute: channel, Value: uncheckedEvidence(t, encoded)},
+				)
 				// Assert: no tool early return or truncation envelope bypasses structural limits.
 				require.False(t, valid)
 			})

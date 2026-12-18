@@ -6,8 +6,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/skosovsky/metry/testutil"
 )
 
 func TestRedactPayloadPolicy_RedactsMessagePayload(t *testing.T) {
@@ -25,7 +23,7 @@ func TestRedactPayloadPolicy_RedactsMessagePayload(t *testing.T) {
 	flushTestProvider(t, provider)
 	spans := mem.GetSpans()
 	require.Len(t, spans, 1)
-	value := testutil.SpanStubStringAttr(t, spans[0], InputMessages)
+	value := exportedPayload(t, spans[0], InputMessages)
 	assert.Contains(t, value, redactedPayloadText)
 	assert.NotContains(t, value, "secret prompt")
 }
@@ -45,7 +43,7 @@ func TestHashPayloadPolicy_FingerprintsMessagePayload(t *testing.T) {
 	flushTestProvider(t, provider)
 	spans := mem.GetSpans()
 	require.Len(t, spans, 1)
-	value := testutil.SpanStubStringAttr(t, spans[0], InputMessages)
+	value := exportedPayload(t, spans[0], InputMessages)
 	assert.Contains(t, value, "sha256")
 	assert.NotContains(t, value, "secret prompt")
 }
@@ -69,8 +67,8 @@ func TestToolPayloadPolicy_RedactsArgumentsAndResult(t *testing.T) {
 	flushTestProvider(t, provider)
 	spans := mem.GetSpans()
 	require.Len(t, spans, 1)
-	args := testutil.SpanStubStringAttr(t, spans[0], ToolCallArguments)
-	result := testutil.SpanStubStringAttr(t, spans[0], ToolCallResult)
+	args := exportedPayload(t, spans[0], ToolCallArguments)
+	result := exportedPayload(t, spans[0], ToolCallResult)
 	assert.Contains(t, args, "redacted")
 	assert.Contains(t, result, "redacted")
 	assert.NotContains(t, args, "nested")
@@ -95,6 +93,6 @@ func TestWithRawPayloads_ExportsToolPayloadsExplicitly(t *testing.T) {
 	flushTestProvider(t, provider)
 	spans := mem.GetSpans()
 	require.Len(t, spans, 1)
-	assert.Contains(t, testutil.SpanStubStringAttr(t, spans[0], ToolCallArguments), "arg")
-	assert.Contains(t, testutil.SpanStubStringAttr(t, spans[0], ToolCallResult), "result")
+	assert.Contains(t, exportedPayload(t, spans[0], ToolCallArguments), "arg")
+	assert.Contains(t, exportedPayload(t, spans[0], ToolCallResult), "result")
 }

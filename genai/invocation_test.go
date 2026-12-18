@@ -58,14 +58,20 @@ func TestInvocationLocalHostedAndWorkflowBoundaries(t *testing.T) {
 	assert.Equal(t, "conversation", testutil.SpanStubStringAttr(t, h, ConversationID))
 	assert.Equal(t, OperationStatusUnset, testutil.SpanStubStringAttr(t, h, OperationStatus))
 	rm := metrytest.CollectResourceMetrics(t, provider, metrics)
-	hist := metrytest.FindFloat64Histogram(t, rm, metrytest.MetricSelector{Name: InvocationDurationMetricName})
+	hist := metrytest.FindFloat64Histogram(t, rm, metrytest.MetricSelector{Name: InvokeAgentDurationMetricName})
 	var count uint64
 	for _, point := range hist.DataPoints {
 		count += point.Count
-		assert.Equal(t, 3, point.Attributes.Len())
+		assert.Equal(t, 5, point.Attributes.Len())
 	}
-	assert.Equal(t, uint64(3), count)
-	metrytest.AssertMetricAbsent(t, rm, metrytest.MetricSelector{Name: OperationDurationMetricName})
+	assert.Equal(t, uint64(2), count)
+	remote := metrytest.FindFloat64Histogram(t, rm, metrytest.MetricSelector{Name: ClientInvokeAgentDurationMetricName})
+	require.Len(t, remote.DataPoints, 1)
+	require.Equal(t, uint64(1), remote.DataPoints[0].Count)
+	require.Equal(t, "invoke_workflow", testutil.SpanStubStringAttr(t, w, OperationName))
+	require.Equal(t, "pipeline", testutil.SpanStubStringAttr(t, w, AgentName))
+	require.False(t, testutil.SpanStubHasAttr(w, "gen_ai.workflow.name"))
+	metrytest.AssertMetricAbsent(t, rm, metrytest.MetricSelector{Name: InferenceDurationMetricName})
 	metrytest.AssertMetricAbsent(t, rm, metrytest.MetricSelector{Name: InputTokenUsageMetricName})
 	metrytest.AssertMetricAbsent(t, rm, metrytest.MetricSelector{Name: OutputTokenUsageMetricName})
 	metrytest.AssertMetricAbsent(t, rm, metrytest.MetricSelector{Name: CostMetricName})
@@ -212,11 +218,11 @@ func TestInvocationMetricDimensionsIgnoreThousandsOfReferences(t *testing.T) {
 	}
 	// Assert.
 	rm := metrytest.CollectResourceMetrics(t, provider, metrics)
-	hist := metrytest.FindFloat64Histogram(t, rm, metrytest.MetricSelector{Name: InvocationDurationMetricName})
+	hist := metrytest.FindFloat64Histogram(t, rm, metrytest.MetricSelector{Name: InvokeAgentDurationMetricName})
 	require.Len(t, hist.DataPoints, 1)
 	assert.Equal(t, uint64(1200), hist.DataPoints[0].Count)
 	attrs := hist.DataPoints[0].Attributes
-	assert.Equal(t, 3, attrs.Len())
+	assert.Equal(t, 5, attrs.Len())
 	assert.Equal(t, "agent", testutil.SpanStringAttr(t, attrs, InvocationKindKey))
 	assert.Equal(t, "local", testutil.SpanStringAttr(t, attrs, ExecutionLocalityKey))
 	assert.Equal(t, OperationStatusUnset, testutil.SpanStringAttr(t, attrs, OperationStatus))
@@ -271,4 +277,24 @@ func TestInvocationAncestorsDoNotDuplicateAttemptResources(t *testing.T) {
 	cost := metrytest.FindFloat64Sum(t, rm, metrytest.MetricSelector{Name: CostMetricName})
 	require.Len(t, cost.DataPoints, 1)
 	assert.InDelta(t, 0.2, cost.DataPoints[0].Value, 1e-12)
+}
+
+func TestRemoteAgentWithoutProvider(t *testing.T) {
+	// Arrange.
+	tr, p, metrics, spans := newTestTrackerWithMetrics(t)
+	// Act.
+	_, h, err := tr.Recorder().
+		StartAgent(t.Context(), AgentInvocation{Name: "agent", Locality: ExecutionRemote}, RecordingOptions{})
+	require.NoError(t, err)
+	require.NoError(t, h.Close())
+	flushTestProvider(t, p)
+	// Assert.
+	span := spans.GetSpans()[0]
+	require.Equal(t, trace.SpanKindClient, span.SpanKind)
+	require.Equal(t, "unknown", testutil.SpanStubStringAttr(t, span, ProviderName))
+	rm := metrytest.CollectResourceMetrics(t, p, metrics)
+	hist := metrytest.FindFloat64Histogram(t, rm, metrytest.MetricSelector{Name: ClientInvokeAgentDurationMetricName})
+	require.Len(t, hist.DataPoints, 1)
+	require.Equal(t, "unknown", testutil.SpanStringAttr(t, hist.DataPoints[0].Attributes, ProviderName))
+	metrytest.AssertMetricAbsent(t, rm, metrytest.MetricSelector{Name: InvokeAgentDurationMetricName})
 }

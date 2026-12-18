@@ -102,7 +102,7 @@ func TestInvalidPayloadCanBeCorrectedBeforeHandleFinalization(t *testing.T) {
 	// Assert: invalid finalize did not consume the local guard or export fragments.
 	spans := exporter.GetSpans()
 	require.Len(t, spans, 1)
-	encoded := testutil.SpanStubStringAttr(t, spans[0], SystemInstructions)
+	encoded := exportedPayload(t, spans[0], SystemInstructions)
 	assert.True(t, json.Valid([]byte(encoded)))
 	assert.LessOrEqual(t, len(encoded), 64)
 	assert.Equal(t, "[]", encoded)
@@ -124,7 +124,7 @@ func TestToolStructuredPayloadLimitsAndBoundedDiagnostic(t *testing.T) {
 	// Assert: only bounded valid JSON escapes; diagnostic contains field/rule, no raw.
 	spans := exporter.GetSpans()
 	require.Len(t, spans, 1)
-	encoded := testutil.SpanStubStringAttr(t, spans[0], ToolCallArguments)
+	encoded := exportedPayload(t, spans[0], ToolCallArguments)
 	assert.True(t, json.Valid([]byte(encoded)))
 	assert.LessOrEqual(t, len(encoded), 64)
 	assert.False(t, testutil.SpanStubHasAttr(spans[0], ToolCallResult))

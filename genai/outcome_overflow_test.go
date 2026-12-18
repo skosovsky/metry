@@ -16,6 +16,7 @@ import (
 func TestOperationOutcomeSurvivesSeriesOverflow(t *testing.T) {
 	// Arrange: force overflow across all three independently reported outcomes.
 	profile := testInstrumentationProfile()
+	restrictTestErrorClasses(&profile)
 	profile.SeriesBudget = minSeriesBudget
 	for index := range profile.Dimensions {
 		if profile.Dimensions[index].Key == RequestModel {
@@ -54,4 +55,12 @@ func TestOperationOutcomeSurvivesSeriesOverflow(t *testing.T) {
 		assert.Equal(t, uint64(20), counts[string(status)])
 	}
 	require.Len(t, counts, 3)
+}
+
+func restrictTestErrorClasses(p *Profile) {
+	for i, d := range p.Dimensions {
+		if d.Key == ErrorType {
+			p.Dimensions[i].Values = []string{"unknown", "cancelled"}
+		}
+	}
 }

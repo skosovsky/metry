@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"strings"
+
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -192,8 +192,18 @@ func hasRecorderOperationSpan(spans tracetest.SpanStubs) bool {
 		if attrString(span.Attributes, genai.OperationStatus) != genai.OperationStatusOK {
 			return false
 		}
-		inputMessages := attrString(span.Attributes, genai.InputMessages)
-		if !strings.Contains(inputMessages, "[redacted]") || strings.Contains(inputMessages, "private") {
+		attrs := attribute.NewSet(span.Attributes...)
+		input, _ := attrs.Value(genai.InputMessages)
+		messages := input.AsSlice()
+		if len(messages) != 1 {
+			return false
+		}
+		message := attribute.NewSet(messages[0].AsMap()...)
+		parts, _ := message.Value("parts")
+		if len(parts.AsSlice()) != 1 {
+			return false
+		}
+		if attrString(parts.AsSlice()[0].AsMap(), "content") != "[redacted]" {
 			return false
 		}
 		return true

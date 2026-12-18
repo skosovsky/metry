@@ -1,6 +1,6 @@
 # Observation outcomes
 
-Contract/schema revision: `metry.genai.semconv.e07f4eb.v1`.
+Contract/schema revision: `metry.genai.semconv.0.1.0.v1`.
 This document defines local recording lifecycles. Callers own business execution.
 Field/instrument mappings are in [SEMANTICS.md](SEMANTICS.md); removals and
 renames are in [MIGRATION.md](MIGRATION.md).

@@ -191,7 +191,11 @@ func assertDeclaredWireFields(t *testing.T, attrs []attribute.KeyValue) {
 		field, found := fields[string(attr.Key)]
 		require.True(t, found, "undeclared owned field: %s", attr.Key)
 		switch field.Encoding {
-		case EncodingString, EncodingJSON:
+		case EncodingMap:
+			assert.Equal(t, attribute.MAP, attr.Value.Type())
+		case EncodingSlice:
+			assert.Equal(t, attribute.SLICE, attr.Value.Type())
+		case EncodingString:
 			assert.Equal(t, attribute.STRING, attr.Value.Type(), "field: %s", attr.Key)
 		case EncodingInteger:
 			assert.Equal(t, attribute.INT64, attr.Value.Type(), "field: %s", attr.Key)

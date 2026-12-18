@@ -201,7 +201,7 @@ func TestRetrievalCopiesResultAndCloseHasNoChunks(t *testing.T) {
 	spans := exporter.GetSpans()
 	require.Len(t, spans, 2)
 	result, closed := spans[0], spans[1]
-	assert.JSONEq(t, `[{"score":0.2},{"score":0.3}]`, testutil.SpanStubStringAttr(t, result, RetrievalDocuments))
+	assert.JSONEq(t, `[{"score":0.2},{"score":0.3}]`, exportedPayload(t, result, RetrievalDocuments))
 	assert.Equal(t, codes.Unset, closed.Status.Code)
 	assert.False(t, testutil.SpanStubHasAttr(closed, RetrievalReturnedDocuments))
 }

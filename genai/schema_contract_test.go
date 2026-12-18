@@ -22,7 +22,12 @@ func TestSchemaDescriptorIsDetachedFromRuntimeConfiguration(t *testing.T) {
 			profile.Dimensions[i].Values = []string{"local_error"}
 		}
 	}
-	contract, err := NewContract(WithProfile(profile), WithPayloadByteLimit(128), WithEventTextByteLimit(17))
+	contract, err := NewContract(
+		WithProfile(profile),
+		WithAllowedToolErrorClasses("tool_error"),
+		WithPayloadByteLimit(128),
+		WithEventTextByteLimit(17),
+	)
 	require.NoError(t, err)
 	schema := contract.Schema()
 	fields, boundaries := schema.Fields(), schema.Boundaries()
@@ -31,8 +36,11 @@ func TestSchemaDescriptorIsDetachedFromRuntimeConfiguration(t *testing.T) {
 	fields[0].Name = "changed"
 	boundaries[0].Accounting = false
 	enums := contract.Enumerations()
+	require.Equal(t, []string{"local", "remote"}, schemaEnumValues(t, enums, ExecutionLocalityKey))
 	values := schemaEnumValues(t, enums, ErrorType)
-	require.Equal(t, []string{"local_error"}, values)
+	require.Contains(t, values, "tool_error")
+	require.Contains(t, values, "cancelled")
+	require.NotContains(t, values, "local_error")
 	values[0] = "changed"
 	// Assert: neither detached views nor runtime settings configure the schema.
 	require.NoError(t, contract.Validate())
@@ -43,7 +51,8 @@ func TestSchemaDescriptorIsDetachedFromRuntimeConfiguration(t *testing.T) {
 	require.Equal(t, Schema().Fields(), schema.Fields())
 	require.Equal(t, Schema().Boundaries(), schema.Boundaries())
 	require.NotContains(t, schemaEnumValues(t, Schema().Enumerations(), ErrorType), "local_error")
-	require.Equal(t, []string{"local_error"}, schemaEnumValues(t, contract.Enumerations(), ErrorType))
+	require.NotContains(t, schemaEnumValues(t, contract.Enumerations(), ErrorType), "changed")
+	require.Contains(t, schemaEnumValues(t, contract.Enumerations(), ErrorType), "tool_error")
 	require.Equal(t, 128, contract.PayloadByteLimit())
 	require.Equal(t, 17, contract.EventTextByteLimit())
 	for _, channel := range contract.PayloadChannels() {
@@ -96,9 +105,9 @@ func TestTrackerTypedSDKUsesExactInstrumentationScopes(t *testing.T) {
 	require.NotNil(t, tracker)
 	require.Equal(t, "metry/genai", meter.name)
 	require.Equal(t, meter.name, tracer.name)
-	require.Equal(t, "semconv-genai-e07f4eb+metry-v1", meter.config.InstrumentationVersion())
+	require.Equal(t, "semconv-genai-0.1.0+metry-v1", meter.config.InstrumentationVersion())
 	require.Equal(t, meter.config.InstrumentationVersion(), tracer.config.InstrumentationVersion())
-	require.Equal(t, "https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev", meter.config.SchemaURL())
+	require.Equal(t, "https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev", meter.config.SchemaURL())
 	require.Equal(t, meter.config.SchemaURL(), tracer.config.SchemaURL())
 }
 

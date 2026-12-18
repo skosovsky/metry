@@ -1,9 +1,12 @@
 package genai
 
+import "slices"
+
 // Contract is an immutable snapshot of effective instrumentation settings. It
 // carries declarations and resolved limits, never policy callbacks or payloads.
 // Its zero value is invalid; use NewContract or Tracker.Contract.
 type Contract struct {
+	toolErrors   []string
 	profile      Profile
 	contextBytes int
 	eventBytes   int
@@ -22,7 +25,12 @@ func NewContract(opts ...Option) (Contract, error) {
 
 func contractFromConfig(cfg recorderConfig) Contract {
 	_, raw := cfg.PayloadPolicy().(rawPayloadPolicy)
-	return Contract{profile: cloneProfile(cfg.profile), contextBytes: cfg.payloadByteLimit,
+	classes := make([]string, 0, len(cfg.allowedToolErrorClasses))
+	for class := range cfg.allowedToolErrorClasses {
+		classes = append(classes, string(class))
+	}
+	slices.Sort(classes)
+	return Contract{toolErrors: classes, profile: cloneProfile(cfg.profile), contextBytes: cfg.payloadByteLimit,
 		eventBytes: cfg.eventTextByteLimit, raw: cfg.recordPayloads && raw, referenceRaw: raw}
 }
 
@@ -87,6 +95,10 @@ func validateRecorderConfig(cfg recorderConfig) error {
 	}
 	if _, raw := cfg.PayloadPolicy().(rawPayloadPolicy); raw && !cfg.profile.AllowRaw {
 		return invalidObservation("policy", "raw_not_allowed")
+	}
+	if _, raw := cfg.PayloadPolicy().(rawPayloadPolicy); !raw && cfg.profile.PayloadPolicyID == profileRawPolicy &&
+		cfg.profile.ambiguousOperation() {
+		return invalidObservation("operation", "ambiguous_dimension")
 	}
 	return validatePolicyDeclaration(cfg)
 }

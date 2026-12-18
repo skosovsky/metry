@@ -4,20 +4,23 @@ import "slices"
 
 const (
 	// InstrumentationProfileID identifies the supported metry observation schema.
-	InstrumentationProfileID  = "metry.genai.semconv.e07f4eb.v1"
-	defaultSeriesBudget       = 256
-	maxSeriesBudget           = 4096
-	minSeriesBudget           = 16
-	maxProfileEntries         = 128
-	maxProfileLabelBytes      = 80
-	profileRawPolicy          = "raw"
-	profileRedactPolicy       = "redact"
-	profileHashPolicy         = "hash"
-	profileInclusiveMapping   = "inclusive"
-	profileChatOperation      = "chat"
-	profileRetrievalOperation = "retrieval"
-	profileCurrencyUSD        = "USD"
-	profileModelBoundary      = "model"
+	InstrumentationProfileID   = "metry.genai.semconv.0.1.0.v1"
+	defaultSeriesBudget        = 256
+	maxSeriesBudget            = 4096
+	minSeriesBudget            = 16
+	maxProfileEntries          = 128
+	maxProfileLabelBytes       = 80
+	profileRawPolicy           = "raw"
+	profileRedactPolicy        = "redact"
+	profileHashPolicy          = "hash"
+	profileInclusiveMapping    = "inclusive"
+	profileEmbeddingsOperation = "embeddings"
+	profileGenerateOperation   = "generate_content"
+	profileCompletionOperation = "text_completion"
+	profileChatOperation       = "chat"
+	profileRetrievalOperation  = "retrieval"
+	profileCurrencyUSD         = "USD"
+	profileModelBoundary       = "model"
 	// EncodingString declares a string field's wire form.
 	EncodingString = "string"
 	// EncodingInteger declares an integer field's wire form.
@@ -28,8 +31,10 @@ const (
 	EncodingBoolean = "boolean"
 	// EncodingFloatArray declares a bounded array of finite floats.
 	EncodingFloatArray = "float_array"
-	// EncodingJSON declares structurally bounded JSON.
-	EncodingJSON = "bounded_json"
+	// EncodingSlice declares a typed array.
+	EncodingSlice = "slice"
+	// EncodingMap declares a typed object.
+	EncodingMap = "map"
 )
 
 // Stability describes a field's guarantee within a profile, not its transport.
@@ -81,8 +86,17 @@ func DefaultProfile() Profile {
 		Dimensions: []Dimension{
 			{Key: ProviderName, Values: nil},
 			{
-				Key:    OperationName,
-				Values: []string{profileChatOperation, profileToolOperation, profileRetrievalOperation},
+				Key: OperationName,
+				Values: []string{
+					profileChatOperation,
+					profileEmbeddingsOperation,
+					profileGenerateOperation,
+					profileCompletionOperation,
+					"invoke_agent",
+					"invoke_workflow",
+					profileToolOperation,
+					profileRetrievalOperation,
+				},
 			},
 			{Key: RequestModel, Values: nil},
 			{Key: ResponseModel, Values: nil},
@@ -90,6 +104,7 @@ func DefaultProfile() Profile {
 			{Key: ServerAddress, Values: nil},
 			{Key: ServerPort, Values: nil},
 			{Key: ToolName, Values: nil},
+			{Key: AgentName, Values: nil},
 			{
 				Key:    OperationPurpose,
 				Values: []string{PurposeGeneration, PurposeGuardEvaluation, PurposeQualityEvaluation},
@@ -125,7 +140,10 @@ func (p Profile) Validate() error {
 	if err := validateDimensions(p.Dimensions); err != nil {
 		return err
 	}
-	if err := p.validateCurrencyBudget(); err != nil {
+	if p.PayloadPolicyID != profileRawPolicy && p.ambiguousOperation() {
+		return invalidObservation("operation", "ambiguous_dimension")
+	}
+	if err := p.validateSeriesBudget(); err != nil {
 		return err
 	}
 	return nil
@@ -150,8 +168,11 @@ func validateDimensions(dimensions []Dimension) error {
 	return nil
 }
 
-func (p Profile) validateCurrencyBudget() error {
+func (p Profile) validateSeriesBudget() error {
 	for _, dimension := range p.Dimensions {
+		if dimension.Key == ErrorType && tokenReserve(errorCapacity(dimension.Values)) >= p.SeriesBudget {
+			return invalidObservation("series_budget", "insufficient_semantic_capacity")
+		}
 		if dimension.Key == CostCurrency && len(dimension.Values)*provenanceCount >= p.SeriesBudget {
 			return invalidObservation("series_budget", "insufficient_semantic_capacity")
 		}
@@ -168,7 +189,7 @@ func isMetricDimension(key string) bool {
 			ResponseModel,
 			ServerAddress,
 			ServerPort,
-			ToolName,
+			ToolName, AgentName,
 			OperationStatus,
 			OperationPurpose,
 			CostCurrency,
@@ -202,4 +223,22 @@ func (t *Tracker) CheckPolicy(identity string) error {
 		return invalidObservation("policy", "unresolved")
 	}
 	return nil
+}
+
+func protectedModelNames() []string {
+	return []string{profileEmbeddingsOperation, profileGenerateOperation, profileCompletionOperation}
+}
+
+func (p Profile) ambiguousOperation() bool {
+	for _, d := range p.Dimensions {
+		if d.Key != OperationName {
+			continue
+		}
+		for _, name := range protectedModelNames() {
+			if !slices.Contains(d.Values, name) && slices.Contains(d.Values, fingerprintPayloadLabel(name)) {
+				return true
+			}
+		}
+	}
+	return false
 }

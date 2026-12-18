@@ -95,6 +95,7 @@ func startOperation(
 		ErrorType:     "",
 		Status:        "",
 		interval:      true,
+		streaming:     false,
 		locality:      operation.Locality,
 	}
 	meta = mergeMetaFromScope(ctx, meta)
@@ -271,6 +272,7 @@ func (h *OperationHandle) Finish(result OperationResult, attrs ...metry.Attribut
 	meta.Status = Outcome(status)
 	meta.ErrorType = class
 	meta.ResponseModel = result.Response.Model
+	meta.streaming = result.Streaming != nil
 	h.span.SetAttributes(attribute.String(OperationStatus, status))
 	h.tracker.recordInteractionOnSpan(
 		h.ctx,
@@ -329,10 +331,11 @@ func (h *OperationHandle) Close() error {
 	meta.Status = OperationStatusUnset
 	meta.ErrorType = ""
 	meta.ResponseModel = ""
-	meta.Duration = time.Since(h.started)
+	finished := time.Now()
+	meta.Duration = finished.Sub(h.started)
 	var usage Usage
 	h.tracker.recordInteractionOnSpan(h.ctx, h.span, meta, nil, usage, h.identity.Kind != IdentityLogical)
-	h.span.End()
+	h.span.End(trace.WithTimestamp(finished))
 	return nil
 }
 

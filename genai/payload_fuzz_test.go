@@ -5,10 +5,14 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"go.opentelemetry.io/otel/attribute"
+
+	"github.com/skosovsky/metry/metrytest"
 )
 
 func FuzzBoundedJSON(f *testing.F) {
-	for _, seed := range []string{`[9007199254740993,1.000000000000000001e99]`, `{"n":9223372036854775807,"s":"<&\\\""}`, `[`, `1 2`, strings.Repeat("[", 33) + "0" + strings.Repeat("]", 33), `"` + strings.Repeat("x", 65536) + `"`} {
+	for _, seed := range []string{`[9007199254740992,9007199254740993,0.125,1.5e2]`, `[9007199254740993,1.000000000000000001e99]`, `{"n":9223372036854775807,"s":"<&\\\""}`, `[`, `1 2`, strings.Repeat("[", 33) + "0" + strings.Repeat("]", 33), `"` + strings.Repeat("x", 65536) + `"`} {
 		f.Add(seed, uint16(128))
 	}
 	f.Fuzz(func(t *testing.T, raw string, budget uint16) {
@@ -34,6 +38,7 @@ func FuzzBoundedJSON(f *testing.F) {
 			t.Fatal("invalid bounded output")
 		}
 		assertBoundedJSONPreserved(t, raw, output)
+		assertStructuredBudget(t, output, limit)
 	})
 }
 
@@ -132,6 +137,23 @@ func assertBoundedArrayPreserved(t *testing.T, raw string, limit int) {
 		if !inputOK || !prefixOK || len(prefix) > len(input) || !reflect.DeepEqual(input[:len(prefix)], prefix) ||
 			truncated != (len(prefix) < len(input)) {
 			t.Fatal("array prefix changed")
+		}
+	}
+}
+
+func assertStructuredBudget(t *testing.T, output string, limit int) {
+	t.Helper()
+	value, wireErr := structuredValue(output, limit)
+	if wireErr != nil {
+		if len(wireErr.Error()) > 160 {
+			t.Fatal("unbounded typed diagnostic")
+		}
+		return
+	}
+	if value.Type() == attribute.MAP || value.Type() == attribute.SLICE {
+		compact := metrytest.CompactPayload(t, value)
+		if len(compact) > limit {
+			t.Fatal("typed budget exceeded")
 		}
 	}
 }

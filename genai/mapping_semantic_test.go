@@ -20,9 +20,9 @@ func TestModelBoundaryKindAndDurationRoute(t *testing.T) {
 		instrument string
 		absent     string
 	}{
-		{"remote interval", ExecutionRemote, false, trace.SpanKindClient, OperationDurationMetricName, ObservedOperationDurationMetricName},
-		{"local interval", ExecutionLocal, false, trace.SpanKindInternal, ObservedOperationDurationMetricName, OperationDurationMetricName},
-		{"completed remote fact", ExecutionRemote, true, trace.SpanKindInternal, ObservedOperationDurationMetricName, OperationDurationMetricName},
+		{"remote interval", ExecutionRemote, false, trace.SpanKindClient, InferenceDurationMetricName, ObservedOperationDurationMetricName},
+		{"local interval", ExecutionLocal, false, trace.SpanKindInternal, ObservedOperationDurationMetricName, InferenceDurationMetricName},
+		{"completed remote fact", ExecutionRemote, true, trace.SpanKindInternal, ObservedOperationDurationMetricName, InferenceDurationMetricName},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange.
@@ -84,7 +84,7 @@ func TestLogicalAccountingDoesNotChangeRemoteBoundary(t *testing.T) {
 	metrytest.AssertMetricAbsent(
 		t,
 		*metrics.LastResourceMetrics(),
-		metrytest.MetricSelector{Name: OperationDurationMetricName},
+		metrytest.MetricSelector{Name: InferenceDurationMetricName},
 	)
 }
 

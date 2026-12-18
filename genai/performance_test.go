@@ -112,6 +112,7 @@ func TestScopeOnlyLooksUpMissingFields(t *testing.T) {
 func TestDimensionCachePerformanceBound(t *testing.T) {
 	// Arrange.
 	profile := testInstrumentationProfile()
+	restrictTestErrorClasses(&profile)
 	profile.SeriesBudget = 32
 	d := newMetricDimensions(profile)
 	d.allowed["performance"] = make(map[string]struct{})
@@ -120,11 +121,11 @@ func TestDimensionCachePerformanceBound(t *testing.T) {
 	}
 	// Act.
 	for i := range 10000 {
-		d.normalize(OperationDurationMetricName, []attribute.KeyValue{attribute.String("performance", strconv.Itoa(i))})
+		d.normalize(InferenceDurationMetricName, []attribute.KeyValue{attribute.String("performance", strconv.Itoa(i))})
 	}
 	// Assert.
-	if got := len(d.combinations[OperationDurationMetricName]); got != 29 {
-		t.Fatalf("retained=%d want=29", got)
+	if got := len(d.combinations[InferenceDurationMetricName]); got != 28 {
+		t.Fatalf("retained=%d want=28", got)
 	}
 }
 

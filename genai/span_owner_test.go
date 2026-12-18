@@ -39,8 +39,8 @@ func TestSpanEnricher_WritesInputAndOutputAttributes(t *testing.T) {
 	// Assert.
 	spans := mem.GetSpans()
 	require.Len(t, spans, 1)
-	assert.Contains(t, testutil.SpanStubStringAttr(t, spans[0], InputMessages), "question")
-	assert.Contains(t, testutil.SpanStubStringAttr(t, spans[0], OutputMessages), "answer")
+	assert.Contains(t, exportedPayload(t, spans[0], InputMessages), "question")
+	assert.Contains(t, exportedPayload(t, spans[0], OutputMessages), "answer")
 }
 
 func TestSpanEnricher_PayloadRecordingDisabled_SkipsAttributes(t *testing.T) {
@@ -83,7 +83,7 @@ func TestSpanEnricher_TruncatesLongPayload(t *testing.T) {
 	// Assert.
 	spans := mem.GetSpans()
 	require.Len(t, spans, 1)
-	out := testutil.SpanStubStringAttr(t, spans[0], InputMessages)
+	out := exportedPayload(t, spans[0], InputMessages)
 	assert.LessOrEqual(t, len(out), limit)
 	assert.Equal(t, "[]", out)
 	assert.True(t, testutil.SpanStubBoolAttr(t, spans[0], "metry.gen_ai.payload.input_messages.truncated"))
@@ -112,6 +112,6 @@ func TestSpanEnricherReplacesTruncationEvidence(t *testing.T) {
 	require.NoError(t, second)
 	spans := sink.GetSpans()
 	require.Len(t, spans, 1)
-	require.Contains(t, testutil.SpanStubStringAttr(t, spans[0], InputMessages), "ok")
+	require.Contains(t, exportedPayload(t, spans[0], InputMessages), "ok")
 	require.False(t, testutil.SpanStubBoolAttr(t, spans[0], payloadTruncationKey(InputMessages)))
 }

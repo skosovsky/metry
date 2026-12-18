@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/skosovsky/metry/metrytest"
+
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
@@ -20,8 +22,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-const oracleScopeVersion = "semconv-genai-e07f4eb+metry-v1"
-const oracleSchemaURL = "https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev"
+const oracleScopeVersion = "semconv-genai-0.1.0+metry-v1"
+const oracleSchemaURL = "https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev"
 
 func TestPinnedOracleFixtureIntegrity(t *testing.T) {
 	// Arrange: immutable selected upstream files, independent of local Profile.
@@ -34,9 +36,9 @@ func TestPinnedOracleFixtureIntegrity(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal(data, &pin))
 	// Act and Assert.
-	require.Equal(t, "e07f4ebacb08f56db8c4c882d117720333fbca04", pin.Commit)
+	require.Equal(t, "d0e74ba6c48bcc4ded473b1828a8212f06b23753", pin.Commit)
 	require.Equal(t, oracleSchemaURL, pin.SchemaURL)
-	require.Len(t, pin.SHA256, 13)
+	require.Len(t, pin.SHA256, 24)
 	for name, want := range pin.SHA256 {
 		data, err = os.ReadFile(filepath.Join("testdata/semconv", name))
 		require.NoError(t, err)
@@ -61,8 +63,8 @@ func oracleJSON(t *testing.T, text string) any {
 }
 
 func TestPinnedOracleSchemasAndRecognizedVocabularyMutations(t *testing.T) {
-	// Arrange: GenericPart deliberately permits arbitrary types. Known vocabularies
-	// therefore also require their pinned branch, not merely the enclosing anyOf.
+	// Arrange: GenericPart excludes reserved types. Check the enclosing schema
+	// and individual branches independently.
 	cases := []struct{ name, fragment, valid, invalid string }{
 		{
 			"input-messages",
@@ -75,6 +77,18 @@ func TestPinnedOracleSchemasAndRecognizedVocabularyMutations(t *testing.T) {
 			"",
 			`[{"role":"assistant","parts":[{"type":"tool_call_response","response":{"ok":true}}]}]`,
 			`[{"parts":[]}]`,
+		},
+		{
+			"input-messages",
+			"",
+			`[{"role":"user","parts":[{"type":"custom"}]}]`,
+			`[{"role":"user","parts":[{"type":"text"}]}]`,
+		},
+		{
+			"output-messages",
+			"",
+			`[{"role":"assistant","parts":[{"type":"custom"}]}]`,
+			`[{"role":"assistant","parts":[{"type":"tool_call"}]}]`,
 		},
 		{"system-instructions", "", `[{"type":"text","content":"hello"}]`, `{"data":[],"truncated":true}`},
 		{"retrieval-documents", "", `[{"id":"doc","score":0}]`, `[{"score":"0"}]`},
@@ -152,7 +166,7 @@ func TestPinnedOracleActualExports(t *testing.T) {
 				Role: "assistant",
 				Parts: []ContentPart{
 					{Type: "tool_call", Name: "search", Arguments: json.RawMessage(`{"q":1}`)},
-					{Type: "tool_call_response", Response: json.RawMessage(`null`)},
+					{Type: "tool_call_response", Response: json.RawMessage(`{"ok":true}`)},
 				},
 			},
 		},
@@ -166,6 +180,21 @@ func TestPinnedOracleActualExports(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.NoError(t, remote.Finish(OperationResult{Status: OperationStatusOK, Usage: usage, Payload: payload}))
+	_, embed, err := recorder.StartOperation(
+		ctx,
+		Operation{Name: "embeddings", Model: "model", Locality: ExecutionRemote},
+		RecordingOptions{},
+	)
+	require.NoError(t, err)
+	require.NoError(
+		t,
+		embed.Finish(
+			OperationResult{
+				Status: OperationStatusOK,
+				Usage:  Usage{InputTokens: Observe(2, UnitTokens, SourceMeasured)},
+			},
+		),
+	)
 	_, local, err := recorder.StartOperation(
 		ctx,
 		Operation{Name: "chat", Model: "model", Locality: ExecutionLocal},
@@ -181,9 +210,9 @@ func TestPinnedOracleActualExports(t *testing.T) {
 			OperationResult{Status: OperationStatusOK},
 		),
 	)
-	_, tool, err := recorder.StartTool(ctx, ToolCall{Name: "search", Arguments: `[1,true,null]`})
+	_, tool, err := recorder.StartTool(ctx, ToolCall{Name: "search", Arguments: `{"items":[1,true]}`})
 	require.NoError(t, err)
-	require.NoError(t, tool.Finish(ToolResult{Status: OperationStatusOK, Result: `42`}))
+	require.NoError(t, tool.Finish(ToolResult{Status: OperationStatusOK, Result: `{"value":42}`}))
 	_, retrieval, err := tracker.StartRetrieval(
 		ctx,
 		"caller-name",
@@ -223,7 +252,7 @@ func TestPinnedOracleActualExports(t *testing.T) {
 	flushTestProvider(t, provider)
 	// Assert: names and kinds do not derive from implementation mappings.
 	spans := exporter.GetSpans()
-	require.Len(t, spans, 10)
+	require.Len(t, spans, 11)
 	assertOracleModelSpans(t, spans)
 	assertOracleOtherSpans(t, spans)
 	assertOracleEvaluationSpans(t, spans)
@@ -242,6 +271,9 @@ func checkOracleModel(span tracetest.SpanStub) error {
 		if !ok || value.Type() != attribute.INT64 {
 			return fmt.Errorf("model attribute mismatch: %s", key)
 		}
+	}
+	if attrs["gen_ai.input.messages"].Type() != attribute.SLICE {
+		return errors.New("expected typed messages")
 	}
 	if _, old := attrs["gen_ai.usage.cache_creation.input_tokens"]; old {
 		return errors.New("legacy attribute")
@@ -292,7 +324,7 @@ func TestPinnedOracleActualTruncatedArrays(t *testing.T) {
 	require.Len(t, spans, 1)
 	attrs := oracleAttrs(spans[0].Attributes)
 	for _, channel := range []struct{ key, schema, marker string }{{"gen_ai.system_instructions", "system-instructions", "metry.gen_ai.payload.system_instructions.truncated"}, {"gen_ai.input.messages", "input-messages", "metry.gen_ai.payload.input_messages.truncated"}, {"gen_ai.output.messages", "output-messages", "metry.gen_ai.payload.output_messages.truncated"}} {
-		value := attrs[channel.key].AsString()
+		value := metrytest.CompactPayload(t, attrs[channel.key])
 		require.LessOrEqual(t, len(value), 128)
 		require.NoError(t, oracleSchema(t, channel.schema, "").Validate(oracleJSON(t, value)))
 		var elements []json.RawMessage
@@ -325,12 +357,18 @@ func assertOracleModelSpans(t *testing.T, spans tracetest.SpanStubs) {
 	for _, channel := range []struct{ key, schema string }{{"gen_ai.system_instructions", "system-instructions"}, {"gen_ai.input.messages", "input-messages"}, {"gen_ai.output.messages", "output-messages"}} {
 		value, ok := attrs[channel.key]
 		require.True(t, ok, channel.key)
-		require.NoError(t, oracleSchema(t, channel.schema, "").Validate(oracleJSON(t, value.AsString())))
+		require.NoError(
+			t,
+			oracleSchema(t, channel.schema, "").Validate(oracleJSON(t, metrytest.CompactPayload(t, value))),
+		)
 	}
 	var inputMessages []struct {
 		Parts []json.RawMessage `json:"parts"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(attrs["gen_ai.input.messages"].AsString()), &inputMessages))
+	require.NoError(
+		t,
+		json.Unmarshal([]byte(metrytest.CompactPayload(t, attrs["gen_ai.input.messages"])), &inputMessages),
+	)
 	require.Len(t, inputMessages, 1)
 	require.Len(t, inputMessages[0].Parts, 1)
 	require.NoError(
@@ -342,7 +380,10 @@ func assertOracleModelSpans(t *testing.T, spans tracetest.SpanStubs) {
 		).Validate(oracleJSON(t, string(inputMessages[0].Parts[0]))),
 	)
 	var instructions []json.RawMessage
-	require.NoError(t, json.Unmarshal([]byte(attrs["gen_ai.system_instructions"].AsString()), &instructions))
+	require.NoError(
+		t,
+		json.Unmarshal([]byte(metrytest.CompactPayload(t, attrs["gen_ai.system_instructions"])), &instructions),
+	)
 	require.Len(t, instructions, 1)
 	require.NoError(
 		t,
@@ -352,7 +393,7 @@ func assertOracleModelSpans(t *testing.T, spans tracetest.SpanStubs) {
 	var messages []struct {
 		Parts []json.RawMessage `json:"parts"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(attrs["gen_ai.output.messages"].AsString()), &messages))
+	require.NoError(t, json.Unmarshal([]byte(metrytest.CompactPayload(t, attrs["gen_ai.output.messages"])), &messages))
 	require.Len(t, messages, 1)
 	require.Len(t, messages[0].Parts, 2)
 	require.NoError(
@@ -401,9 +442,16 @@ func assertOracleOtherSpans(t *testing.T, spans tracetest.SpanStubs) {
 	t.Helper()
 	toolSpan := assertOracleSpan(t, spans, "execute_tool search", trace.SpanKindInternal)
 	toolAttrs := oracleAttrs(toolSpan.Attributes)
-	require.Equal(t, `[1,true,null]`, toolAttrs["metry.gen_ai.tool.call.arguments"].AsString())
-	require.Equal(t, `42`, toolAttrs["metry.gen_ai.tool.call.result"].AsString())
-	require.NotContains(t, toolAttrs, "gen_ai.tool.call.arguments")
+	require.NotContains(t, toolAttrs, "gen_ai.tool.call.id")
+	for _, suffix := range []string{"arguments", "result"} {
+		value := toolAttrs["gen_ai.tool.call."+suffix]
+		require.Equal(t, attribute.MAP, value.Type())
+		require.NoError(
+			t,
+			oracleSchema(t, "tool-call-"+suffix, "").Validate(oracleJSON(t, metrytest.CompactPayload(t, value))),
+		)
+		require.NotContains(t, toolAttrs, "metry.gen_ai.tool.call."+suffix)
+	}
 	retrieved := assertOracleSpan(t, spans, "retrieval documents", trace.SpanKindClient)
 	docAttrs := oracleAttrs(retrieved.Attributes)
 	require.NoError(
@@ -412,12 +460,15 @@ func assertOracleOtherSpans(t *testing.T, spans tracetest.SpanStubs) {
 			t,
 			"retrieval-documents",
 			"",
-		).Validate(oracleJSON(t, docAttrs["gen_ai.retrieval.documents"].AsString())),
+		).Validate(oracleJSON(t, metrytest.CompactPayload(t, docAttrs["gen_ai.retrieval.documents"]))),
 	)
 	require.Equal(t, int64(3), docAttrs["metry.gen_ai.retrieval.returned_documents"].AsInt64())
 	require.Equal(t, "documents", docAttrs["gen_ai.data_source.id"].AsString())
 	var documents []map[string]any
-	require.NoError(t, json.Unmarshal([]byte(docAttrs["gen_ai.retrieval.documents"].AsString()), &documents))
+	require.NoError(
+		t,
+		json.Unmarshal([]byte(metrytest.CompactPayload(t, docAttrs["gen_ai.retrieval.documents"])), &documents),
+	)
 	require.Len(t, documents, 1)
 	require.Contains(t, documents[0], "score")
 	score, ok := documents[0]["score"].(float64)
@@ -461,24 +512,32 @@ func assertOracleMetricExports(t *testing.T, rm *metricdata.ResourceMetrics) {
 	require.NotEqual(t, oracleSchemaURL, rm.Resource.SchemaURL())
 	require.Equal(t, "https://opentelemetry.io/schemas/1.45.0", rm.Resource.SchemaURL())
 	want := map[string]string{
+		"gen_ai.client.embeddings.operation.input_tokens": "{token}",
+		"gen_ai.client.embeddings.duration":               "s",
+		"gen_ai.client.invoke_agent.duration":             "s",
 		"gen_ai.client.inference.operation.input_tokens":  "{token}",
 		"gen_ai.client.inference.operation.output_tokens": "{token}",
-		"gen_ai.client.operation.duration":                "s",
+		"gen_ai.client.inference.duration":                "s",
 		"metry.gen_ai.operation.duration":                 "s",
 		"gen_ai.execute_tool.duration":                    "s",
-		"metry.gen_ai.invocation.duration":                "s",
+		"gen_ai.invoke_agent.duration":                    "s",
 	}
 	for _, sm := range rm.ScopeMetrics {
 		for _, m := range sm.Metrics {
+			require.NotEqual(t, "gen_ai.client.operation.duration", m.Name)
+			require.NotEqual(t, "metry.gen_ai.invocation.duration", m.Name)
 			unit, ok := want[m.Name]
 			if !ok {
 				continue
 			}
 			require.Equal(t, unit, m.Unit, m.Name)
+			assertOracleBounds(t, m)
 			require.Equal(t, oracleScopeVersion, sm.Scope.Version)
 			require.Equal(t, oracleSchemaURL, sm.Scope.SchemaURL)
 			switch m.Name {
-			case "gen_ai.client.inference.operation.input_tokens", "gen_ai.client.inference.operation.output_tokens":
+			case "gen_ai.client.embeddings.operation.input_tokens",
+				"gen_ai.client.inference.operation.input_tokens",
+				"gen_ai.client.inference.operation.output_tokens":
 				require.IsType(t, metricdata.Histogram[int64]{}, m.Data)
 			default:
 				require.IsType(t, metricdata.Histogram[float64]{}, m.Data)
@@ -495,4 +554,89 @@ func assertOracleMetricExports(t *testing.T, rm *metricdata.ResourceMetrics) {
 		}
 	}
 	require.Empty(t, want)
+}
+
+func assertOracleBounds(t *testing.T, m metricdata.Metrics) {
+	t.Helper()
+	if m.Unit == "{token}" {
+		for _, point := range m.Data.(metricdata.Histogram[int64]).DataPoints {
+			require.Equal(
+				t,
+				[]float64{1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864},
+				point.Bounds,
+				m.Name,
+			)
+		}
+		return
+	}
+	bounds := []float64{0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.24, 20.48, 40.96, 81.92}
+	if m.Name == "gen_ai.invoke_agent.duration" {
+		bounds = []float64{
+			0.1,
+			0.2,
+			0.4,
+			0.8,
+			1.6,
+			3.2,
+			6.4,
+			12.8,
+			25.6,
+			51.2,
+			102.4,
+			204.8,
+			409.6,
+			900,
+			1800,
+			3600,
+			7200,
+			14400,
+			43200,
+			86400,
+		}
+	}
+	for _, point := range m.Data.(metricdata.Histogram[float64]).DataPoints {
+		require.Equal(t, bounds, point.Bounds, m.Name)
+	}
+}
+
+func TestPinnedStreamingInference(t *testing.T) {
+	for _, mode := range []string{"chat", "plain", "completed", "known", "aborted"} {
+		t.Run(mode, func(t *testing.T) {
+			// Arrange.
+			tr, p, out := newTestTracker(t)
+			op := Operation{Name: "chat", Locality: ExecutionRemote}
+			result := OperationResult{Status: OperationStatusOK, Streaming: &StreamTimings{}}
+			if mode == "plain" {
+				result.Streaming = nil
+			}
+			if mode == "aborted" {
+				result.Status = OperationStatusError
+				result.ErrorType = "stream_aborted"
+			}
+			// Act.
+			switch mode {
+			case "known":
+				require.NoError(
+					t,
+					tr.RecordStreamingCompletion(t.Context(), StreamingCompletion{Meta: Meta{Operation: op.Name}}),
+				)
+			case "completed":
+				require.NoError(t, tr.Recorder().RecordOperation(t.Context(), op, result))
+			default:
+				_, handle, err := tr.Recorder().StartOperation(t.Context(), op, RecordingOptions{})
+				require.NoError(t, err)
+				require.NoError(t, handle.Finish(result))
+			}
+			flushTestProvider(t, p)
+			// Assert.
+			spans := out.GetSpans()
+			require.Len(t, spans, 1)
+			attrs := oracleAttrs(spans[0].Attributes)
+			if mode == "plain" {
+				require.NotContains(t, attrs, "gen_ai.request.stream")
+				return
+			}
+			require.Equal(t, attribute.BoolValue(true), attrs["gen_ai.request.stream"])
+		})
+	}
 }

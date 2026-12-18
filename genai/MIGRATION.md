@@ -78,7 +78,7 @@ caller-owned state when a worker needs them.
 | Scalar streaming output count and separately repeated TTFT/usage | Final DTO uses `Usage`; local handle commits once | TTFT/total duration measured from the same start; `FirstTokenPresent` distinguishes zero/unknown | Intermediate updates must not increment totals; do not record the same final usage or TTFT through two paths |
 | Mandatory handle and numeric-only `RecordEvaluations` | Separate `EvaluationRecorder.Record` with status, score xor category, optional trace and experiment association | New `evaluation` completed-result root (extension), optional link; failed/skipped contain no score | Remove old calls; supply observation ID, ready result and optional full experiment/case/trial/content references; keep artifacts outside metry |
 | Raw names, URLs and IDs accepted as span metadata | Declared safe machine labels or bounded fingerprints in non-raw modes | Attributes and span names follow local policy; metric unknown/overflow buckets remain bounded | Declare static non-sensitive labels, update queries for wire fingerprints; do not allowlist dynamic URLs/user IDs |
-| Arbitrary JSON keys survived redact/hash | Whole-object sanitation unless static schema keys are explicitly allowlisted | Messages/tool args/results are valid bounded JSON; hash is not anonymity | Review key allowlists, remove assumptions about unconditionally preserved object shape; raw export requires explicit opt-in |
+| Arbitrary JSON keys survived redact/hash | Whole-object sanitation unless static schema keys are explicitly allowlisted | Messages and tool payloads use bounded Slice and Map; hash is not anonymity | Review key allowlists, remove assumptions about unconditionally preserved object shape; raw export requires explicit opt-in |
 | Serialized JSON sliced as text | Array channels retain complete elements with separate marker; arbitrary tool channels may use an envelope | Minimum context budget remains 18 bytes; text channels retain text truncation | Read channel-specific truncation evidence; never repair sliced JSON |
 | Unbounded sanitizer inputs or inline media bodies | Input byte/depth/count limits; media references only, no fetching | Limits precede sanitizer work; even raw mode rejects inline declared media bodies | Keep binary content/artifacts in host storage; submit bounded opaque references |
 | Arbitrary adapter error messages wrapped into diagnostics | Bounded request/response `parse_failed` diagnostic | Original adapter errors are not exported or wrapped | Handle original errors within the host adapter; do not depend on `errors.Is` matching arbitrary adapter errors |
@@ -214,7 +214,7 @@ bounded caller values. There is no cross-process deduplication or execution
 registry.
 
 
-The schema identity is now `metry.genai.semconv.e07f4eb.v1`; older profile identities are rejected.
+The schema identity is now `metry.genai.semconv.0.1.0.v1`; older profile identities are rejected.
 Use `NewContract(options...)` to validate an instrumentation configuration without registering instruments.
 `Tracker.Contract()`, `Contract.Profile()` and `Contract.PayloadChannels()` return detached
 values and never expose sanitizer callbacks. Explicit context budgets must fit the minimum
@@ -226,7 +226,7 @@ Payload decoding preserves exact JSON number lexemes; hashes of `1`, `1.0` and
 `1e0` may differ. Adjacent integers above 2^53 no longer collapse. Structural
 truncation preserves retained values; array channels retain their root shape and
 tool-extension envelopes count toward depth/node bounds. Malformed structured tool JSON is rejected before policy callbacks;
-plain tool text remains a JSON string. See [CONTRACT.md](CONTRACT.md).
+plain tool text uses the `metry.value` property. See [CONTRACT.md](CONTRACT.md).
 
 Metric helper name arguments become `metrytest.MetricSelector{Name: name}`.
 Provide an exact instrumentation scope when names overlap; otherwise a unique
@@ -260,10 +260,10 @@ of completion evidence with a processed description.
 
 ## Pinned GenAI semantics clear break
 
-The supported upstream commit is `e07f4ebacb08f56db8c4c882d117720333fbca04`.
+The supported upstream commit is `d0e74ba6c48bcc4ded473b1828a8212f06b23753`.
 Both GenAI tracer and meter scopes now declare version
-`semconv-genai-e07f4eb+metry-v1` and GenAI Development schema
-`https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev`. Include version/schema in
+`semconv-genai-0.1.0+metry-v1` and GenAI Development schema
+`https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev`. Include version/schema in
 exact `metrytest.MetricSelector` scope matches; a name-only scope does not match.
 Resource schema is independent. Full mappings and extension reasons are in
 [SEMANTICS.md](SEMANTICS.md).
@@ -271,12 +271,12 @@ Resource schema is independent. Full mappings and extension reasons are in
 | Removed contract | New contract | Consumer action |
 |---|---|---|
 | Implicit locality on interval starts | Required `Operation.Locality`, `RetrievalRequest.Locality`, `AgentInvocation.Locality`: `ExecutionLocal` / `ExecutionRemote` | Declare execution fact; remote CLIENT, local INTERNAL; identity does not override locality |
-| One duration instrument for every model observation | `gen_ai.client.operation.duration` only remote intervals; `metry.gen_ai.operation.duration` local/completed | Split latency dashboards; completed timestamps remain recording time |
+| One duration instrument for every model observation | `gen_ai.client.inference.duration` and `gen_ai.client.embeddings.duration` remote intervals, `metry.gen_ai.operation.duration` local/completed/custom | Split latency dashboards; completed timestamps remain recording time |
 | `CacheCreationInputTokens`, cache_creation key | `CacheWriteInputTokens`, `gen_ai.usage.cache_write.input_tokens` | Rename Go DTO and queries; no alias |
 | Combined `gen_ai.client.token.usage` | Separate `gen_ai.client.inference.operation.input_tokens` and `output_tokens` histograms | Select instruments independently; components remain subsets |
 | `gen_ai.token.type` and input_cache_creation | `metry.gen_ai.token.component`, input_cache_write | Update component labels; no new upstream component counter/modality claim |
 | Tool duration custom name/labels | `gen_ai.execute_tool.duration`; `gen_ai.tool.name`, `metry.gen_ai.operation.status`, `error.type` | Update queries and canonical span name `execute_tool <name>` |
-| Upstream-looking arbitrary tool JSON keys | `metry.gen_ai.tool.call.arguments` / `result` | Any JSON remains supported as extensions; no fabricated object wrapping |
+| `metry.gen_ai.tool.call.arguments` / `result` | `gen_ai.tool.call.arguments` / `result` | Read Map, including `metry.value` for non-object payloads |
 | `ContentPart.Text`, `Result`, `tool_result`, `Message.FinishReason` | `Content`, `Response`, `tool_call_response`; finish-reason field removed | Migrate DTOs and serialized content vocabulary |
 | Array truncation envelope | Array prefix and separate `metry.gen_ai.payload.<channel>.truncated` | Check boolean metadata; tool extensions may retain envelopes |
 | `ReturnedChunks`, `Distances` | `ReturnedDocuments`, optional `[]RetrievalDocument` with ID/Version/Digest/Relevance | Supply only known document associations; no distance-to-score inference |
@@ -292,7 +292,10 @@ including noop parity and repairable invalid results. Agent names are required
 machine labels up to 80 bytes; optional stable resource/conversation/version
 references are bounded to 256 bytes. Hosted agent ID uses `gen_ai.agent.id`, local
 agent ID uses `metry.gen_ai.agent.id`; neither is generated invocation identity.
-Invocation duration labels contain no names, providers, IDs or references.
+Invocation duration uses bounded operation, agent and provider labels. IDs,
+versions and conversation references stay off metrics. Remove reserved message
+types file, uri, blob, server_tool_call and server_tool_call_response from
+adapters targeting this subset. Provide the response in tool_call_response.
 
 Retrieval provenance accepts finite signed relevance, nil unknown and pointer-to-zero
 known zero; pointers are copied. Lists and complete serialized inputs are bounded
@@ -312,3 +315,28 @@ usage and host metadata belong to the same accepted result under concurrency.
 Single-argument calls still compile; no legacy method or wrapper is retained.
 Host attributes still require host-owned sanitation. Operation outcome, provider
 outcome and domain success remain separate; see [mapping](INTEGRATION_MAPPING.md).
+
+## v0.11.0 cutover
+
+Replace OperationDurationMetricName with InferenceDurationMetricName and
+EmbeddingsDurationMetricName, InvocationDurationMetricName with
+InvokeAgentDurationMetricName and ClientInvokeAgentDurationMetricName,
+WorkflowName with AgentName. Select invoke_workflow by operation. Use
+EmbeddingsInputTokenUsageMetricName for embeddings. Failure placeholders
+increase histogram counts. Require source presence for usage reports.
+Validate the series budget against [SEMANTICS](SEMANTICS.md#histogram-rules).
+
+Replace EncodingJSON with EncodingSlice or EncodingMap. Pass an SDK
+`attribute.Value` to PayloadEvidence.Value, including in ObservedEvent.
+Use `metrytest.StructuredAttr(t, span, key)` to extract a structured field.
+Use `attribute.StringValue` only for text fields. Typed numbers lose lexical
+formatting. Check [conversion limits](CONTRACT.md) before raw capture.
+
+Back up and lock [historical queries](../docs/releases/v0.11.0/archive/v0.10.2.sql)
+until retention expires. Flatten non-overlapping OTLP histogram windows into
+histograms(scope_name, scope_version, schema_url, instrument, unit, samples, total).
+Delta cumulative snapshots first. Run both versions on the same mixed window.
+Check zero counts and NULL sums for absent series. Switch the application
+binary and [active panels](../docs/releases/v0.11.0/panels/v0.11.0.sql) together.
+For rollback restore the prior binary and archived selectors. Keep both scope
+versions separate throughout retention. Never replay or rewrite historical samples.

@@ -61,8 +61,8 @@ func (f fixture) metrics(t *testing.T) metricdata.ResourceMetrics {
 	require.NoError(t, f.reader.Collect(t.Context(), &data))
 	for _, scope := range data.ScopeMetrics {
 		require.Equal(t, "metry/genai", scope.Scope.Name)
-		require.Equal(t, "semconv-genai-e07f4eb+metry-v1", scope.Scope.Version)
-		require.Equal(t, "https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev", scope.Scope.SchemaURL)
+		require.Equal(t, "semconv-genai-0.1.0+metry-v1", scope.Scope.Version)
+		require.Equal(t, "https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev", scope.Scope.SchemaURL)
 	}
 	return data
 }
@@ -352,7 +352,15 @@ func TestRouteReturnAndAcceptedTerminal(t *testing.T) {
 			require.Equal(t, "cancelled", value(t, spans[0].Attributes, "host.model.provider_outcome").AsString())
 			absent(t, spans[0].Attributes, genai.OutputTokens)
 			data := f.metrics(t)
-			metrytest.AssertMetricAbsent(t, data, metrytest.MetricSelector{Name: genai.OutputTokenUsageMetricName})
+			for _, name := range []string{genai.OutputTokenUsageMetricName, genai.InputTokenUsageMetricName} {
+				assertTokens(t, data, name, 0, 1)
+				hist := metrytest.FindInt64Histogram(t, data, metrytest.MetricSelector{Name: name})
+				require.Len(t, hist.DataPoints, 1)
+				class, ok := hist.DataPoints[0].Attributes.Value("error.type")
+				require.True(t, ok)
+				require.Equal(t, "cancelled", class.AsString())
+				require.False(t, hist.DataPoints[0].Attributes.HasValue("metry.usage.source"))
+			}
 			if first {
 				h := metrytest.FindFloat64Histogram(t, data, metrytest.MetricSelector{Name: genai.TTFTMetricName})
 				require.Len(t, h.DataPoints, 1)
@@ -524,8 +532,12 @@ func TestIndependentCaptureAndForeignSpan(t *testing.T) {
 	require.Equal(t, foreign.SpanContext().TraceID(), own.SpanContext.TraceID())
 	require.Equal(t, foreign.SpanContext().SpanID(), own.Parent.SpanID())
 	require.NotContains(t, fmt.Sprint(own), sentinel)
-	require.Contains(t, value(t, own.Attributes, genai.OutputMessages).AsString(), "[redacted]")
-	require.Contains(t, value(t, hash.spans.GetSpans()[0].Attributes, genai.OutputMessages).AsString(), "sha256:")
+	require.Contains(t, metrytest.CompactPayload(t, value(t, own.Attributes, genai.OutputMessages)), "[redacted]")
+	require.Contains(
+		t,
+		metrytest.CompactPayload(t, value(t, hash.spans.GetSpans()[0].Attributes, genai.OutputMessages)),
+		"sha256:",
+	)
 	foreignExport := redact.spans.GetSpans()[1]
 	require.Equal(t, sentinel, value(t, foreignExport.Attributes, "host.unprotected").AsString())
 	require.Equal(t, "https://host.invalid/schema", foreignExport.InstrumentationScope.SchemaURL)
@@ -555,7 +567,7 @@ func assertEvaluationExport(
 	s := span
 	require.False(t, s.Parent.IsValid())
 	require.Equal(t, "metry/genai", s.InstrumentationScope.Name)
-	require.Equal(t, "https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev", s.InstrumentationScope.SchemaURL)
+	require.Equal(t, "https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev", s.InstrumentationScope.SchemaURL)
 	require.Len(t, s.Events, 1)
 	require.Equal(t, "gen_ai.evaluation.result", s.Events[0].Name)
 	if link != nil {

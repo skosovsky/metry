@@ -286,6 +286,7 @@ func (r trackerRecorder) RecordOperation(
 		RequestModel:  op.Model,
 		ResponseModel: result.Response.Model,
 		Duration:      result.Duration,
+		streaming:     result.Streaming != nil,
 		ErrorType:     class,
 		Status:        Outcome(status),
 	}
@@ -315,7 +316,7 @@ func (r trackerRecorder) RecordOperation(
 		span.SetAttributes(extraAttrs...)
 	}
 	span.SetAttributes(attribute.String(OperationStatus, status))
-	span.SetAttributes(attribute.String("metry.observation.kind", "completed"))
+	span.SetAttributes(attribute.String(observationKindKey, completedObservation))
 	r.tracker.recordInteractionOnSpan(ctx, span, meta, payloadAttrs, result.Usage, true)
 	if result.Streaming != nil {
 		r.tracker.recordStreamingQuality(ctx, meta, result.Usage.OutputTokens, *result.Streaming, result.Duration)
@@ -515,6 +516,7 @@ func emptyMeta() Meta {
 		ErrorType:     "",
 		Status:        "",
 		interval:      false,
+		streaming:     false,
 		locality:      "",
 	}
 }
@@ -542,7 +544,7 @@ func metryAttributesToOTel(attrs []metry.Attribute) []attribute.KeyValue {
 	out := make([]attribute.KeyValue, 0, len(attrs))
 	for _, attr := range attrs {
 		key := attr.Key()
-		if key == "" {
+		if key == "" || key == ToolCallID || key == RequestStream {
 			continue
 		}
 		switch attr.Kind() {

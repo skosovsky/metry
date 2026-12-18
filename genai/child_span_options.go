@@ -1,6 +1,8 @@
 package genai
 
 import (
+	"slices"
+
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/skosovsky/metry"
@@ -24,6 +26,10 @@ func childSpanOptionsToLinkedspan(opts ...ChildSpanOption) []linkedspan.Option {
 			opt(&cfg)
 		}
 	}
+	cfg.attrs = slices.DeleteFunc(
+		cfg.attrs,
+		func(attr metry.Attribute) bool { return attr.Key() == ToolCallID || attr.Key() == RequestStream },
+	)
 	if len(cfg.attrs) == 0 {
 		return nil
 	}

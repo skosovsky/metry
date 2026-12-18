@@ -9,14 +9,14 @@ func completeProfileFields(fields []ProfileField) []ProfileField {
 		names     []string
 	}{
 		{EncodingString, StabilityStable, []string{"exception.type", "exception.message", "exception.stacktrace"}},
-		{EncodingString, StabilityDevelopment, []string{ToolName, ToolCallID, EvaluationMetricName, EvaluationExplanation, EvaluationLabel, RetrievalSource, RetrievalQuery, AgentName, AgentID, AgentVersion, ConversationID, WorkflowName}},
-		{EncodingJSON, StabilityDevelopment, []string{RetrievalDocuments}},
-		{EncodingJSON, StabilityExtension, []string{ToolCallArguments, ToolCallResult}},
+		{EncodingString, StabilityDevelopment, []string{ToolName, ToolCallID, EvaluationMetricName, EvaluationExplanation, EvaluationLabel, RetrievalSource, RetrievalQuery, AgentName, AgentID, AgentVersion, ConversationID}},
+		{EncodingSlice, StabilityDevelopment, []string{RetrievalDocuments}},
+		{EncodingMap, StabilityDevelopment, []string{ToolCallArguments, ToolCallResult}},
 		{EncodingString, StabilityExtension, []string{
 			CostCurrency, OperationPurpose, OperationStatus, EmbeddingModel,
 			RetrievalName, LocalAgentID, WorkflowID, WorkflowVersion, InvocationKindKey, ExecutionLocalityKey, DerivedCalculationKey,
 			causalRunKey, causalParentRunKey, causalOperationKey, causalStepKey, causalAttemptKey, causalKindKey, causalPromptKey,
-			"metry.causal.predecessor", "metry.observation.kind", "metry.usage.price_reference", "metry.usage.source", "metry.usage.mapping",
+			"metry.causal.predecessor", observationKindKey, "metry.usage.price_reference", "metry.usage.source", "metry.usage.mapping",
 			evaluationStatusKey, evaluationObservationKey,
 			evaluationExperimentKey, evaluationDatasetKey, evaluationCaseKey, evaluationTrialKey, evaluationTargetKey, evaluationGraderKey, evaluationArtifactKey,
 			"metry.diagnostic.field", "metry.diagnostic.rule", TokenType,

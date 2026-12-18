@@ -129,11 +129,11 @@ func (h *RetrievalHandle) Finish(result RetrievalResult) error {
 	if err != nil {
 		return err
 	}
-	var encoded string
+	var encoded attribute.Value
 	var truncated bool
 	if h.tracker != nil && len(documents) > 0 {
 		protectRetrievalDocuments(documents, h.tracker.cfg)
-		encoded, truncated, err = boundedJSONArray(documents, h.tracker.cfg.PayloadByteLimit())
+		encoded, truncated, err = structuredDocuments(documents, h.tracker.cfg.PayloadByteLimit())
 		if err != nil {
 			return err
 		}
@@ -141,8 +141,8 @@ func (h *RetrievalHandle) Finish(result RetrievalResult) error {
 	h.finished = true
 	if h.span != nil {
 		attrs := []attribute.KeyValue{attribute.Int(RetrievalReturnedDocuments, result.ReturnedDocuments)}
-		if encoded != "" {
-			attrs = append(attrs, attribute.String(RetrievalDocuments, encoded))
+		if encoded.Type() != attribute.EMPTY {
+			attrs = append(attrs, attribute.KeyValue{Key: RetrievalDocuments, Value: encoded})
 		}
 		if truncated {
 			attrs = append(attrs, attribute.Bool(RetrievalDocumentsTruncated, true))

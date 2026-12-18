@@ -24,12 +24,15 @@ type Tracker struct {
 }
 
 type metricsHolder struct {
+	EmbeddingsInputTokenUsage      metric.Int64Histogram
+	ClientInvokeAgentDuration      metric.Float64Histogram
+	EmbeddingsDuration             metric.Float64Histogram
 	InputTokenUsage                metric.Int64Histogram
 	OutputTokenUsage               metric.Int64Histogram
 	TokenComponentUsage            metric.Int64Histogram
-	OperationDuration              metric.Float64Histogram
+	InferenceDuration              metric.Float64Histogram
 	ObservedOperationDuration      metric.Float64Histogram
-	InvocationDuration             metric.Float64Histogram
+	InvokeAgentDuration            metric.Float64Histogram
 	Cost                           metric.Float64Counter
 	TTFT                           metric.Float64Histogram
 	DerivedOutputTokensPerSecond   metric.Float64Histogram
@@ -50,11 +53,11 @@ func NewTrackerFromProvider(p *metry.Provider, opts ...Option) (*Tracker, error)
 	}
 	deps := p.SDK()
 	meter := deps.MeterProvider.Meter("metry/genai",
-		metric.WithInstrumentationVersion("semconv-genai-e07f4eb+metry-v1"),
-		metric.WithSchemaURL("https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev"))
+		metric.WithInstrumentationVersion("semconv-genai-0.1.0+metry-v1"),
+		metric.WithSchemaURL("https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev"))
 	tracer := deps.TracerProvider.Tracer("metry/genai",
-		trace.WithInstrumentationVersion("semconv-genai-e07f4eb+metry-v1"),
-		trace.WithSchemaURL("https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev"))
+		trace.WithInstrumentationVersion("semconv-genai-0.1.0+metry-v1"),
+		trace.WithSchemaURL("https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev"))
 
 	holder, err := newMetricsHolder(meter)
 	if err != nil {
@@ -92,26 +95,65 @@ func validatePolicyDeclaration(cfg recorderConfig) error {
 
 //nolint:funlen // Sequential OTel instrument registration; splitting would obscure error handling.
 func newMetricsHolder(meter metric.Meter) (*metricsHolder, error) {
+	tokens := metric.WithExplicitBucketBoundaries(
+		1,
+		4,
+		16,
+		64,
+		256,
+		1024,
+		4096,
+		16384,
+		65536,
+		262144,
+		1048576,
+		4194304,
+		16777216,
+		67108864,
+	)
+	client := metric.WithExplicitBucketBoundaries(
+		0.01,
+		0.02,
+		0.04,
+		0.08,
+		0.16,
+		0.32,
+		0.64,
+		1.28,
+		2.56,
+		5.12,
+		10.24,
+		20.48,
+		40.96,
+		81.92,
+	)
+	agent := metric.WithExplicitBucketBoundaries(
+		0.1,
+		0.2,
+		0.4,
+		0.8,
+		1.6,
+		3.2,
+		6.4,
+		12.8,
+		25.6,
+		51.2,
+		102.4,
+		204.8,
+		409.6,
+		900,
+		1800,
+		3600,
+		7200,
+		14400,
+		43200,
+		86400,
+	)
 	tokenUsage, err := meter.Int64Histogram(
 		InputTokenUsageMetricName,
 		metric.WithUnit("{token}"),
-		metric.WithDescription("Number of GenAI tokens used per operation."),
-		metric.WithExplicitBucketBoundaries(
-			1,
-			4,
-			16,
-			64,
-			256,
-			1024,
-			4096,
-			16384,
-			65536,
-			262144,
-			1048576,
-			4194304,
-			16777216,
-			67108864,
-		),
+		metric.WithDescription("Input tokens per inference."),
+		tokens,
 	)
 	if err != nil {
 		return nil, err
@@ -119,23 +161,17 @@ func newMetricsHolder(meter metric.Meter) (*metricsHolder, error) {
 	outputTokenUsage, err := meter.Int64Histogram(
 		OutputTokenUsageMetricName,
 		metric.WithUnit("{token}"),
-		metric.WithDescription("Output tokens used per inference operation."),
+		metric.WithDescription("Output tokens per inference."),
+		tokens,
 	)
 	if err != nil {
 		return nil, err
 	}
-	observedOperationDuration, err := meter.Float64Histogram(
-		ObservedOperationDurationMetricName,
-		metric.WithUnit("s"),
-		metric.WithDescription("Local or completed model observation duration."),
-	)
-	if err != nil {
-		return nil, err
-	}
-	invocationDuration, err := meter.Float64Histogram(
-		InvocationDurationMetricName,
-		metric.WithUnit("s"),
-		metric.WithDescription("Caller-bounded agent or workflow invocation duration."),
+	embeddingTokens, err := meter.Int64Histogram(
+		EmbeddingsInputTokenUsageMetricName,
+		metric.WithUnit("{token}"),
+		metric.WithDescription("Input tokens per embeddings operation."),
+		tokens,
 	)
 	if err != nil {
 		return nil, err
@@ -143,47 +179,53 @@ func newMetricsHolder(meter metric.Meter) (*metricsHolder, error) {
 	tokenComponentUsage, err := meter.Int64Histogram(
 		TokenComponentUsageMetricName,
 		metric.WithUnit("{token}"),
-		metric.WithDescription("Custom GenAI token component usage per operation."),
-		metric.WithExplicitBucketBoundaries(
-			1,
-			4,
-			16,
-			64,
-			256,
-			1024,
-			4096,
-			16384,
-			65536,
-			262144,
-			1048576,
-			4194304,
-			16777216,
-			67108864,
-		),
+		metric.WithDescription("Token components per operation."),
+		tokens,
+	)
+	if err != nil {
+		return nil, err
+	}
+	observedOperationDuration, err := meter.Float64Histogram(
+		ObservedOperationDurationMetricName,
+		metric.WithUnit("s"),
+		metric.WithDescription("Local, completed or custom operation duration."),
+		client,
+	)
+	if err != nil {
+		return nil, err
+	}
+	invocationDuration, err := meter.Float64Histogram(
+		InvokeAgentDurationMetricName,
+		metric.WithUnit("s"),
+		metric.WithDescription("Local agent or workflow duration."),
+		agent,
+	)
+	if err != nil {
+		return nil, err
+	}
+	remoteAgent, err := meter.Float64Histogram(
+		ClientInvokeAgentDurationMetricName,
+		metric.WithUnit("s"),
+		metric.WithDescription("Remote agent duration."),
+		client,
 	)
 	if err != nil {
 		return nil, err
 	}
 	operationDuration, err := meter.Float64Histogram(
-		OperationDurationMetricName,
+		InferenceDurationMetricName,
 		metric.WithUnit("s"),
-		metric.WithDescription("GenAI client operation duration."),
-		metric.WithExplicitBucketBoundaries(
-			0.01,
-			0.02,
-			0.04,
-			0.08,
-			0.16,
-			0.32,
-			0.64,
-			1.28,
-			2.56,
-			5.12,
-			10.24,
-			20.48,
-			40.96,
-			81.92,
-		),
+		metric.WithDescription("Client inference duration."),
+		client,
+	)
+	if err != nil {
+		return nil, err
+	}
+	embeddings, err := meter.Float64Histogram(
+		EmbeddingsDurationMetricName,
+		metric.WithUnit("s"),
+		metric.WithDescription("Client embeddings duration."),
+		client,
 	)
 	if err != nil {
 		return nil, err
@@ -265,34 +307,22 @@ func newMetricsHolder(meter metric.Meter) (*metricsHolder, error) {
 		ToolDurationMetricName,
 		metric.WithUnit("s"),
 		metric.WithDescription("Tool execution duration observed by metry."),
-		metric.WithExplicitBucketBoundaries(
-			0.001,
-			0.005,
-			0.01,
-			0.025,
-			0.05,
-			0.1,
-			0.25,
-			0.5,
-			1,
-			2.5,
-			5,
-			10,
-			30,
-			60,
-		),
+		client,
 	)
 	if err != nil {
 		return nil, err
 	}
 
 	return &metricsHolder{
+		EmbeddingsInputTokenUsage:      embeddingTokens,
+		ClientInvokeAgentDuration:      remoteAgent,
+		EmbeddingsDuration:             embeddings,
 		InputTokenUsage:                tokenUsage,
 		OutputTokenUsage:               outputTokenUsage,
 		ObservedOperationDuration:      observedOperationDuration,
-		InvocationDuration:             invocationDuration,
+		InvokeAgentDuration:            invocationDuration,
 		TokenComponentUsage:            tokenComponentUsage,
-		OperationDuration:              operationDuration,
+		InferenceDuration:              operationDuration,
 		Cost:                           cost,
 		TTFT:                           ttft,
 		DerivedOutputTokensPerSecond:   derivedOutputTokensPerSecond,

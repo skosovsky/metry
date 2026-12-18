@@ -61,7 +61,7 @@ func TestStandaloneExecutionBoundariesEncloseModelToolRetrievalIO(t *testing.T) 
 	modelDuration := metrytest.FindFloat64Histogram(
 		t,
 		metrics,
-		metrytest.MetricSelector{Name: OperationDurationMetricName},
+		metrytest.MetricSelector{Name: InferenceDurationMetricName},
 	)
 	require.Len(t, modelDuration.DataPoints, 1)
 	assert.Equal(t, uint64(1), modelDuration.DataPoints[0].Count)

@@ -25,7 +25,7 @@ func TestRecorder_RecordOperation_SetsAttributesAndMetrics(t *testing.T) {
 
 	err := rec.RecordOperation(
 		context.Background(),
-		Operation{Locality: ExecutionRemote, Name: "extract", Model: "model", Purpose: PurposeGeneration},
+		Operation{Locality: ExecutionRemote, Name: "chat", Model: "model", Purpose: PurposeGeneration},
 		OperationResult{
 			Status:   OperationStatusOK,
 			Duration: 2 * time.Second,
@@ -43,13 +43,13 @@ func TestRecorder_RecordOperation_SetsAttributesAndMetrics(t *testing.T) {
 	spans := memTrace.GetSpans()
 	require.Len(t, spans, 1)
 	span := spans[0]
-	assert.Equal(t, "extract model", span.Name)
+	assert.Equal(t, "chat model", span.Name)
 	assert.Equal(t, unknownProviderName, testutil.SpanStubStringAttr(t, span, ProviderName))
-	assert.Equal(t, "extract", testutil.SpanStubStringAttr(t, span, OperationName))
+	assert.Equal(t, "chat", testutil.SpanStubStringAttr(t, span, OperationName))
 	assert.Equal(t, "model", testutil.SpanStubStringAttr(t, span, RequestModel))
 	assert.Equal(t, OperationStatusOK, testutil.SpanStubStringAttr(t, span, OperationStatus))
 	assert.Equal(t, int64(2), testutil.SpanStubInt64Attr(t, span, "custom.empty_fields"))
-	assert.Contains(t, testutil.SpanStubStringAttr(t, span, InputMessages), "extract fields")
+	assert.Contains(t, exportedPayload(t, span, InputMessages), "extract fields")
 
 	rm := metrytest.CollectResourceMetrics(t, provider, memMetric)
 	assert.InDelta(

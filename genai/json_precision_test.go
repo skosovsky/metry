@@ -93,7 +93,7 @@ func TestCustomSanitizerReceivesOriginalRawNumericJSON(t *testing.T) {
 		Usage{},
 	)
 	// Assert: prevalidation does not rewrite the caller's bytes.
-	require.NoError(t, err)
+	require.ErrorIs(t, err, ErrInvalidObservation)
 	assert.Equal(t, raw, policy.observed)
 }
 
@@ -133,7 +133,7 @@ func TestToolCustomSanitizerInputValidationAndPrecision(t *testing.T) {
 		// Act.
 		_, handle, err := tracker.Recorder().StartTool(context.Background(), ToolCall{Name: "search", Arguments: raw})
 		require.NoError(t, err)
-		require.NoError(t, handle.Finish(ToolResult{Result: raw}))
+		require.NoError(t, handle.Finish(ToolResult{Status: OperationStatusOK, Result: raw}))
 		// Assert: rejection is observational and avoids custom sanitizer execution.
 		assert.Zero(t, policy.calls)
 	}
@@ -144,7 +144,7 @@ func TestToolCustomSanitizerInputValidationAndPrecision(t *testing.T) {
 	// Act.
 	_, handle, err := tracker.Recorder().StartTool(context.Background(), ToolCall{Name: "search", Arguments: raw})
 	require.NoError(t, err)
-	require.NoError(t, handle.Finish(ToolResult{Result: raw}))
+	require.NoError(t, handle.Finish(ToolResult{Status: OperationStatusOK, Result: raw}))
 	// Assert: both policy inputs retain original bytes.
 	assert.Equal(t, []string{raw, raw}, policy.observed)
 }

@@ -41,7 +41,7 @@ func TestRetrievalDocumentsPrivacyWithContentDisabledAndScorePresence(t *testing
 	assert.Equal(t, "retrieval "+fingerprintPayloadLabel("secret source"), span.Name)
 	assert.False(t, testutil.SpanStubHasAttr(span, RetrievalQuery))
 	assert.Equal(t, int64(19), testutil.SpanStubInt64Attr(t, span, RetrievalReturnedDocuments))
-	encoded := testutil.SpanStubStringAttr(t, span, RetrievalDocuments)
+	encoded := exportedPayload(t, span, RetrievalDocuments)
 	assert.NotContains(t, encoded, "secret")
 	var wire []retrievalDocumentWire
 	require.NoError(t, json.Unmarshal([]byte(encoded), &wire))
@@ -86,7 +86,7 @@ func TestRetrievalDocumentsRawReferencePolicyIndependentFromContentFlag(t *testi
 	assert.JSONEq(
 		t,
 		`[{"id":"raw document","metry.document.version":"v 1","metry.document.digest":"hash opaque"}]`,
-		testutil.SpanStubStringAttr(t, spans[0], RetrievalDocuments),
+		exportedPayload(t, spans[0], RetrievalDocuments),
 	)
 }
 
@@ -150,7 +150,7 @@ func TestRetrievalDocumentsSchemaPreservingPrefixTruncation(t *testing.T) {
 		// Assert.
 		spans := exporter.GetSpans()
 		require.Len(t, spans, 1)
-		value := testutil.SpanStubStringAttr(t, spans[0], RetrievalDocuments)
+		value := exportedPayload(t, spans[0], RetrievalDocuments)
 		require.LessOrEqual(t, len(value), budget)
 		var actual []retrievalDocumentWire
 		require.NoError(t, json.Unmarshal([]byte(value), &actual))
@@ -219,7 +219,7 @@ func TestRetrievalDocumentInputAcceptsExactGlobalNodeBudget(t *testing.T) {
 	spans := exporter.GetSpans()
 	require.Len(t, spans, 1)
 	var observed []retrievalDocumentWire
-	require.NoError(t, json.Unmarshal([]byte(testutil.SpanStubStringAttr(t, spans[0], RetrievalDocuments)), &observed))
+	require.NoError(t, json.Unmarshal([]byte(exportedPayload(t, spans[0], RetrievalDocuments)), &observed))
 	require.Len(t, observed, len(documents))
 	assert.False(t, testutil.SpanStubHasAttr(spans[0], RetrievalDocumentsTruncated))
 }

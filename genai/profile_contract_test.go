@@ -63,7 +63,7 @@ func TestProfileSchemaDeclarationsAreDetachedAndCoverOwnedChannels(t *testing.T)
 	// Arrange.
 	profile := DefaultProfile()
 	// Act.
-	enums := effectiveEnumerations(profile)
+	enums := testContract(profile, false).Enumerations()
 	channels := Schema().PayloadChannels()
 	// Assert.
 	require.NoError(t, profile.Validate())
@@ -71,7 +71,7 @@ func TestProfileSchemaDeclarationsAreDetachedAndCoverOwnedChannels(t *testing.T)
 	require.NotEmpty(t, enums)
 	original := enums[0].Values[0]
 	enums[0].Values[0] = "changed"
-	assert.Equal(t, original, effectiveEnumerations(profile)[0].Values[0])
+	assert.Equal(t, original, testContract(profile, false).Enumerations()[0].Values[0])
 	for _, channel := range channels {
 		assert.Equal(t, maxPayloadInputBytes, channel.InputByteLimit)
 		assert.NotEmpty(t, channel.BudgetSetting)
@@ -138,7 +138,9 @@ func TestConformanceReportsSafeMismatches(t *testing.T) {
 					Boundary:  "model",
 					Operation: "fixture-secret",
 					Fields:    Schema().Fields(),
-					Payloads:  []PayloadEvidence{{Attribute: InputMessages, Value: "fixture-secret"}},
+					Payloads: []PayloadEvidence{
+						{Attribute: InputMessages, Value: fixtureValue(t, `"fixture-secret"`)},
+					},
 					Series: []InstrumentSeries{
 						{Instrument: InputTokenUsageMetricName, Count: profile.SeriesBudget + 1},
 					},
@@ -214,6 +216,7 @@ func TestProfilePolicyIdentityMustMatchInstalledBuiltin(t *testing.T) {
 func TestCardinalityBudgetBoundsConcurrentModelToolSeries(t *testing.T) {
 	// Arrange: enough individually allowed values to exceed the combination budget.
 	profile := DefaultProfile()
+	restrictTestErrorClasses(&profile)
 	profile.SeriesBudget = minSeriesBudget
 	for index := range profile.Dimensions {
 		if profile.Dimensions[index].Key == RequestModel || profile.Dimensions[index].Key == ToolName {
@@ -275,7 +278,7 @@ func TestDefaultProfileUnknownDimensionsRemainBounded(t *testing.T) {
 	// Act.
 	for index := range 10000 {
 		attrs := tracker.boundedMetricAttributes(
-			OperationDurationMetricName,
+			InferenceDurationMetricName,
 			[]attribute.KeyValue{
 				attribute.String(RequestModel, strconv.Itoa(index)),
 				attribute.String(ServerAddress, "https://secret/"+strings.Repeat("x", index%100)),
@@ -286,7 +289,7 @@ func TestDefaultProfileUnknownDimensionsRemainBounded(t *testing.T) {
 			assert.Equal(t, "unknown", attr.Value.AsString())
 		}
 	}
-	assert.Len(t, tracker.dimensions.combinations[OperationDurationMetricName], 1)
+	assert.Len(t, tracker.dimensions.combinations[InferenceDurationMetricName], 1)
 }
 
 func TestConformanceReadsExportedOperation(t *testing.T) {
@@ -337,6 +340,7 @@ func TestConformanceReadsExportedOperation(t *testing.T) {
 func TestCostOverflowPreservesCurrency(t *testing.T) {
 	// Arrange.
 	profile := DefaultProfile()
+	restrictTestErrorClasses(&profile)
 	profile.SeriesBudget = minSeriesBudget
 	for index := range profile.Dimensions {
 		if profile.Dimensions[index].Key == RequestModel {

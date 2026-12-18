@@ -90,7 +90,7 @@ func (p failingInstrumentProvider) Meter(string, ...metric.MeterOption) metric.M
 func TestRecorderConstructorReturnsInstrumentErrors(t *testing.T) {
 	for _, name := range []string{
 		InputTokenUsageMetricName, OutputTokenUsageMetricName, ObservedOperationDurationMetricName,
-		InvocationDurationMetricName, TokenComponentUsageMetricName, OperationDurationMetricName,
+		InvokeAgentDurationMetricName, ClientInvokeAgentDurationMetricName, EmbeddingsDurationMetricName, EmbeddingsInputTokenUsageMetricName, TokenComponentUsageMetricName, InferenceDurationMetricName,
 		CostMetricName, TTFTMetricName, DerivedOutputTokensPerSecondMetricName,
 		DerivedMeanOutputTokenIntervalMetricName, VideoSecondsMetricName, VideoFramesMetricName,
 		ToolDurationMetricName,

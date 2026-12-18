@@ -4,6 +4,7 @@ package genai
 const (
 	ProviderName          = "gen_ai.provider.name"
 	OperationName         = "gen_ai.operation.name"
+	RequestStream         = "gen_ai.request.stream"
 	RequestModel          = "gen_ai.request.model"
 	ResponseModel         = "gen_ai.response.model"
 	SystemInstructions    = "gen_ai.system_instructions"
@@ -16,8 +17,8 @@ const (
 	TokenType             = "metry.gen_ai.token.component"          // #nosec G101 -- OTel semantic convention name
 	ToolName              = "gen_ai.tool.name"
 	ToolCallID            = "gen_ai.tool.call.id"
-	ToolCallArguments     = "metry.gen_ai.tool.call.arguments"
-	ToolCallResult        = "metry.gen_ai.tool.call.result"
+	ToolCallArguments     = "gen_ai.tool.call.arguments"
+	ToolCallResult        = "gen_ai.tool.call.result"
 	ToolError             = "metry.gen_ai.tool.error"
 	EvaluationScore       = "gen_ai.evaluation.score.value"
 	EvaluationExplanation = "gen_ai.evaluation.explanation"
@@ -52,7 +53,7 @@ const (
 const (
 	InputTokenUsageMetricName                = "gen_ai.client.inference.operation.input_tokens" // #nosec G101 -- OTel metric name
 	TokenComponentUsageMetricName            = "metry.gen_ai.client.token.component.usage"      // #nosec G101 -- custom metric name
-	OperationDurationMetricName              = "gen_ai.client.operation.duration"
+	InferenceDurationMetricName              = "gen_ai.client.inference.duration"
 	CostMetricName                           = "metry.gen_ai.cost"
 	TTFTMetricName                           = "metry.gen_ai.client.ttft"
 	DerivedOutputTokensPerSecondMetricName   = "metry.gen_ai.client.derived.output_tokens_per_second"   // #nosec G101 -- Semantic instrument name or formula identifier, not a credential.
@@ -80,19 +81,22 @@ const (
 const (
 	OutputTokenUsageMetricName          = "gen_ai.client.inference.operation.output_tokens" // #nosec G101 -- Semantic instrument name or formula identifier, not a credential.
 	ObservedOperationDurationMetricName = "metry.gen_ai.operation.duration"
-	InvocationDurationMetricName        = "metry.gen_ai.invocation.duration"
+	EmbeddingsDurationMetricName        = "gen_ai.client.embeddings.duration"
+	ClientInvokeAgentDurationMetricName = "gen_ai.client.invoke_agent.duration"
+	EmbeddingsInputTokenUsageMetricName = "gen_ai.client.embeddings.operation.input_tokens" // #nosec G101 -- OTel metric name
+	InvokeAgentDurationMetricName       = "gen_ai.invoke_agent.duration"
 	InvocationKindKey                   = "metry.gen_ai.invocation.kind"
 	ExecutionLocalityKey                = "metry.gen_ai.execution.locality"
 	AgentID                             = "gen_ai.agent.id"
 	AgentVersion                        = "gen_ai.agent.version"
 	ConversationID                      = "gen_ai.conversation.id"
 	LocalAgentID                        = "metry.gen_ai.agent.id"
-	WorkflowName                        = "gen_ai.workflow.name"
-	WorkflowID                          = "metry.gen_ai.workflow.id"
-	WorkflowVersion                     = "metry.gen_ai.workflow.version"
-	RetrievalName                       = "metry.gen_ai.retrieval.name"
-	RetrievalDocuments                  = "gen_ai.retrieval.documents"
-	RetrievalDocumentsTruncated         = "metry.gen_ai.retrieval.documents.truncated"
+
+	WorkflowID                  = "metry.gen_ai.workflow.id"
+	WorkflowVersion             = "metry.gen_ai.workflow.version"
+	RetrievalName               = "metry.gen_ai.retrieval.name"
+	RetrievalDocuments          = "gen_ai.retrieval.documents"
+	RetrievalDocumentsTruncated = "metry.gen_ai.retrieval.documents.truncated"
 )
 
 // Derived stream calculations describe aggregate estimates, not chunk measurements.
