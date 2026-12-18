@@ -47,9 +47,29 @@ trace continuation remains governed by its explicit resume contract.
 
 Trusted local enrichment wins over allowed inbound values. Remote collisions with
 `msg`, `time`, `level`, `source`, `trace_id`, `span_id` and configured reserved keys
-are rejected. ContextHandler also protects fields attached through WithAttrs;
-custom handlers may implement additional behavior under host control. Plain
-manual OTel baggage and its type markers cannot create provenance. Local Enrich
+are rejected.
+
+ContextHandler suppresses imported keys matching local record or WithAttrs
+fields at the same JSON path. Names are compared as decoded from JSON, with
+one replacement character per malformed UTF-8 byte. Anonymous groups inline
+recursively. Named groups
+reserve their own name in the parent. WithGroup moves injection to the child
+object unless the name already belongs to a bound field or a built-in root key
+(including optional source). ContextHandler adds nothing under a reused name,
+including trace correlation. Even a different remote leaf could cause JSONHandler
+to emit a second object hiding the first. Explicit `trace_id` and `span_id`
+fields take precedence over automatic correlation. Avoid reusing names for local
+fields, as host fields themselves can still produce duplicates.
+
+An inline `*slog.Source` reserves its non-empty JSON fields from a snapshot.
+LogValuers inspected for collisions are resolved once, at binding for WithAttrs
+and at logging for record attributes. An error returned by an anonymous
+LogValuer is indistinguishable from a panic reported by Resolve. In either
+case imported fields are withheld on the affected path and below it. This
+rule concerns attribution only. Custom handlers or ReplaceAttr transformations
+can change the output path after this check.
+
+Plain manual OTel baggage and its type markers cannot create provenance. Local Enrich
 is not content sanitation and should receive host-approved values.
 
 Allowlisted ordinary W3C members without `metry.attr.type` are admitted as
