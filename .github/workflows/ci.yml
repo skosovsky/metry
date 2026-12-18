@@ -10,21 +10,25 @@ permissions:
 env:
   GOWORK: 'off'
   CGO_ENABLED: '1'
-  GO_VERSION: '1.27.2'
-  LINT_VERSION: '2.14.0'
+  GO_VERSION: '1.27.5'
+  LINT_VERSION: '2.16.0'
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: '**/go.sum'
+      - name: Verify compiler and inventory
+        run: |
+          test "$(go env GOVERSION)" = "go${GO_VERSION}"
+          make modules
       - name: Download module dependencies
         shell: bash
         run: |
@@ -43,3 +47,14 @@ jobs:
         run: make test-integration
       - name: End-to-end tests
         run: make test-e2e
+      - name: Scan each module
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          make vuln
+      - name: Measure coverage
+        run: make cover
+      - name: Fuzz
+        run: make fuzz
+      - name: Benchmark
+        run: make bench
+      # Live requires an approved test environment and runs in release verification.

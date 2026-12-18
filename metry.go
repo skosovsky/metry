@@ -52,30 +52,6 @@ type Provider struct {
 	shutdownErr  error
 }
 
-func (p *Provider) tracerProvider() trace.TracerProvider {
-	if p == nil || p.otelTracer == nil {
-		return nooptrace.NewTracerProvider()
-	}
-	return p.otelTracer
-}
-
-func (p *Provider) meterProvider() metric.MeterProvider {
-	if p == nil || p.otelMeter == nil {
-		return noopmetric.NewMeterProvider()
-	}
-	return p.otelMeter
-}
-
-func (p *Provider) textMapPropagator() propagation.TextMapPropagator {
-	if p == nil || p.propagator == nil {
-		return metryprop.Wrap(propagation.NewCompositeTextMapPropagator(
-			propagation.TraceContext{},
-			propagation.Baggage{},
-		), metryprop.Policy{})
-	}
-	return p.propagator
-}
-
 // New creates a metry runtime provider.
 // The returned Provider does not install any global OTel state.
 func New(ctx context.Context, opts ...Option) (*Provider, error) {
@@ -154,6 +130,30 @@ func New(ctx context.Context, opts ...Option) (*Provider, error) {
 		shutdownOnce:      sync.Once{},
 		shutdownErr:       nil,
 	}, nil
+}
+
+func (p *Provider) tracerProvider() trace.TracerProvider {
+	if p == nil || p.otelTracer == nil {
+		return nooptrace.NewTracerProvider()
+	}
+	return p.otelTracer
+}
+
+func (p *Provider) meterProvider() metric.MeterProvider {
+	if p == nil || p.otelMeter == nil {
+		return noopmetric.NewMeterProvider()
+	}
+	return p.otelMeter
+}
+
+func (p *Provider) textMapPropagator() propagation.TextMapPropagator {
+	if p == nil || p.propagator == nil {
+		return metryprop.Wrap(propagation.NewCompositeTextMapPropagator(
+			propagation.TraceContext{},
+			propagation.Baggage{},
+		), metryprop.Policy{})
+	}
+	return p.propagator
 }
 
 // ForceFlush flushes pending trace and metric data.

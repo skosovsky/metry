@@ -13,7 +13,7 @@ do
     export "GIT_CONFIG_KEY_$n=$key" "GIT_CONFIG_VALUE_$n=false" GIT_CONFIG_COUNT=$((n+1))
 done
 bin=$(mktemp -d)
-GOBIN="$bin" GOWORK=off go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
+GOBIN="$bin" GOWORK=off go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 export PATH="$bin:$PATH"
 source_sha=$(git -c commit.gpgSign=false -c tag.gpgSign=false -c push.gpgSign=false rev-parse --verify HEAD)
 make modules

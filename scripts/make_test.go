@@ -234,7 +234,7 @@ func TestMakeVulnerableFixture(t *testing.T) {
 	root := makeFixture(t)
 	cmd := exec.CommandContext(t.Context(), "make", "vuln")
 	cmd.Dir = root
-	cmd.Env = makeToolPath(t, root, "#!/bin/sh\necho 'mod golang.org/x/vuln v1.8.0'\n")
+	cmd.Env = makeToolPath(t, root, "#!/bin/sh\necho 'mod golang.org/x/vuln v1.11.0'\n")
 	scanner := filepath.Join(root, "bin", "govulncheck")
 	write(
 		t,

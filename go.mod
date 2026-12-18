@@ -1,6 +1,6 @@
 module github.com/skosovsky/metry
 
-go 1.27.1
+go 1.27.5
 
 require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
@@ -12,7 +12,7 @@ require (
 	go.opentelemetry.io/otel/sdk/metric v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
 	go.uber.org/goleak v1.3.0
-	golang.org/x/mod v0.41.0
+	golang.org/x/mod v0.44.0
 )
 
 require (

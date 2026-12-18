@@ -1,6 +1,6 @@
 # metry
 
-[![Go](https://img.shields.io/badge/Go-%3E%3D1.27.1-00ADD8?logo=go)](https://go.dev/)
+[![Go](https://img.shields.io/badge/Go-%3E%3D1.27.5-00ADD8?logo=go)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-100%25-000000?logo=opentelemetry)](https://opentelemetry.io/)
 
@@ -634,6 +634,20 @@ conn, err := grpc.NewClient(addr, metrygrpc.ClientDialOption(
 ```
 
 ## Testing
+
+Use Go 1.27.5 or later. Run verification from the root. Make discovers
+the root, OTLP and gRPC modules and sets `GOWORK=off` in each one.
+The release sequence is `make modules`, `make lint`, `make test`,
+`make test-integration`, `make test-e2e`, `make test-live`, `make vuln`,
+`make cover`, `make fuzz` and `make bench`. Run live tests only in an
+approved test environment.
+
+After upgrading a dependency, rebuild your application with the patched
+toolchain. Check the selected graph with `GOWORK=off go list -m all`.
+Inspect the actual executable using `go version -m ./app` and scan it
+with `govulncheck -mode=binary ./app`. Check the compiler version in
+the first line and the linked x/net version if present. The nested
+modules require x/net v0.65.0 or later.
 
 `make test` runs fresh unit race tests for every discovered module.
 `make test-integration` runs real OTLP/gRPC transports, SDK composition, executable

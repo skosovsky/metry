@@ -49,13 +49,13 @@ func newReleaseFixture(t *testing.T) releaseFixture {
 	write(t, filepath.Join(repo, "scripts/candidate.py"), read(t, filepath.Join(repoRoot(t), "scripts/candidate.py")))
 	write(t, filepath.Join(repo, "docs/releases/v0.9.0/NOTICE.md"), []byte("# metry v0.9.0\n"))
 	write(t, filepath.Join(repo, "docs/releases/v0.11.0/NOTICE.md"), []byte("# metry v0.11.0\n"))
-	write(t, filepath.Join(repo, "go.mod"), []byte("module example.invalid/fixture\n\ngo 1.27.1\n"))
+	write(t, filepath.Join(repo, "go.mod"), []byte("module example.invalid/fixture\n\ngo 1.27.5\n"))
 	write(t, filepath.Join(repo, "fixture.go"), []byte("package fixture\n"))
 	write(
 		t,
 		filepath.Join(repo, "packages/test/go.mod"),
 		[]byte(
-			"module example.invalid/fixture/packages/test\n\ngo 1.27.1\n\nrequire example.invalid/fixture v0.0.0\n\nreplace example.invalid/fixture => ../..\n",
+			"module example.invalid/fixture/packages/test\n\ngo 1.27.5\n\nrequire example.invalid/fixture v0.0.0\n\nreplace example.invalid/fixture => ../..\n",
 		),
 	)
 	write(
@@ -588,7 +588,7 @@ func TestReleaseRejectsMismatchedModuleDirectory(t *testing.T) {
 	write(
 		t,
 		filepath.Join(f.repo, "packages/test/go.mod"),
-		[]byte("module example.invalid/fixture/wrong\n\ngo 1.27.1\n"),
+		[]byte("module example.invalid/fixture/wrong\n\ngo 1.27.5\n"),
 	)
 	command(t, f.repo, nil, "git", "add", "packages/test/go.mod")
 	command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "--quiet", "-m", "wrong module")
@@ -664,7 +664,7 @@ func TestReleaseAbandonBeforePush(t *testing.T) {
 	write(
 		t,
 		filepath.Join(f.repo, "packages/test/go.mod"),
-		[]byte("module example.invalid/fixture/packages/test\n\ngo 1.27.1\nreplace example.invalid/other => ../..\n"),
+		[]byte("module example.invalid/fixture/packages/test\n\ngo 1.27.5\nreplace example.invalid/other => ../..\n"),
 	)
 	command(t, f.repo, nil, "git", "add", ".")
 	command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "-m", "bad graph")

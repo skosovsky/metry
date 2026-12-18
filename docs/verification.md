@@ -14,7 +14,7 @@ scripts/profile.py compares tagged discovery with ordinary Go tests, reports exc
 | `make test-integration` | `integration` tag and `TestIntegration` prefix. |
 | `make test-e2e` | `e2e` tag and `TestE2E` prefix. |
 | `make test-live` | `live` tag and `TestLive` prefix; external services or published artifacts. |
-| `make vuln` | govulncheck v1.8.0, public database version and findings per module. |
+| `make vuln` | govulncheck v1.11.0, public database version and findings per module. |
 | `make fix` | Go fixes, formatting and automatic lint fixes; modifies files. |
 | `make cover` | Temporary per-module profile and coverage report. |
 | `make bench` | Benchmarks with allocation statistics. |
@@ -48,9 +48,15 @@ loopback networking and public Go module proxy/checksum access. Missing selected
 prerequisites fail tests; no prerequisite-based skip is used. Python 3.10+ is required. No PDF runtime, observability credentials or external collector is required. Docker is
 needed only to reproduce the Linux checks from macOS.
 
-CI pins Go 1.27.2 and golangci-lint 2.14.0, downloads dependencies for every discovered
-module, caches all module sums and runs lint, unit, integration and e2e sequentially.
-Make uses PATH tools and verifies govulncheck v1.8.0 and the database timestamp. CI checks main,
+CI pins Go 1.27.5 and golangci-lint 2.16.0, downloads dependencies for every discovered
+module and caches all module sums. CI runs the release checks in order except
+for live, which requires an approved test environment. The SHA pins correspond to
+[checkout v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1)
+and [setup-go v7.1.0](https://github.com/actions/setup-go/releases/tag/v7.1.0).
+Build [golangci-lint v2.16.0](https://github.com/golangci/golangci-lint/releases/tag/v2.16.0)
+and [govulncheck v1.11.0](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck@v1.11.0)
+with the pinned Go compiler. The linter uses the v2 configuration schema.
+Make uses PATH tools and verifies govulncheck v1.11.0 and the database timestamp. CI checks main,
 main pull requests and root `v*` tags with read-only permissions and no persisted
 Git credentials.
 

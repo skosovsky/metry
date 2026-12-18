@@ -34,7 +34,7 @@ test test-integration test-e2e test-live:
 	done
 
 vuln:
-	@go version -m "$$(command -v govulncheck)" | awk '$$1=="mod" && $$2=="golang.org/x/vuln" && $$3=="v1.8.0"{ok=1} END{exit !ok}'
+	@go version -m "$$(command -v govulncheck)" | awk '$$1=="mod" && $$2=="golang.org/x/vuln" && $$3=="v1.11.0"{ok=1} END{exit !ok}'
 	@report=$$(govulncheck -db https://vuln.go.dev -version) || exit $$?; \
 	printf '%s\n' "$$report"; \
 	printf '%s\n' "$$report" | grep -q '^DB updated: [0-9]' || { echo 'Database timestamp unavailable' >&2; exit 1; }; \
