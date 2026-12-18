@@ -13,6 +13,7 @@ import (
 	"github.com/skosovsky/metry"
 	"github.com/skosovsky/metry/genai"
 	"github.com/skosovsky/metry/metrytest"
+	"github.com/skosovsky/metry/testutil"
 
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -178,7 +179,7 @@ func TestModelMappingExportTable(t *testing.T) {
 	require.Empty(t, f.spans.GetSpans())
 }
 
-func TestUsagePresenceComponentsAndSequence(t *testing.T) {
+func TestUsagePresenceComponents(t *testing.T) {
 	// Arrange: unknown, measured zero, partial, and inclusive totals with overlapping components.
 	f := newFixture(t)
 	samples := []hostUsage{
@@ -214,7 +215,9 @@ func TestUsagePresenceComponentsAndSequence(t *testing.T) {
 		metrytest.Float64SumValue(t, data, metrytest.MetricSelector{Name: genai.CostMetricName}),
 		1e-9,
 	)
+}
 
+func TestUsageSequence(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		updates []usageUpdate
@@ -236,16 +239,44 @@ func TestUsagePresenceComponentsAndSequence(t *testing.T) {
 		{"empty", nil, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// Arrange / Act.
-			usage, err := normalizeUpdates(tc.updates)
+			// Arrange.
+			f := newFixture(t)
+			_, h, err := f.tracker.Recorder().
+				StartOperation(t.Context(), genai.Operation{Name: "chat", Locality: genai.ExecutionRemote}, genai.RecordingOptions{})
+			require.NoError(t, err)
+			mode := deltaMode
+			if len(tc.updates) > 0 {
+				mode = tc.updates[0].mode
+			}
+			// Act.
+			err = finishStream(t.Context(), h, mode, func(yield func(usageUpdate, error) bool) {
+				for _, u := range tc.updates {
+					if !yield(u, nil) {
+						return
+					}
+					require.Empty(t, f.spans.GetSpans())
+					metrytest.AssertMetricAbsent(
+						t,
+						f.metrics(t),
+						metrytest.MetricSelector{Name: genai.OutputTokenUsageMetricName},
+					)
+				}
+			})
+			require.Len(t, f.spans.GetSpans(), 1)
+			require.ErrorIs(t, h.Finish(genai.OperationResult{}), genai.ErrFinalized)
 			// Assert.
 			if tc.reject {
 				require.ErrorIs(t, err, errMapping)
-				require.Equal(t, hostUsage{}, usage)
+				assertTokens(t, f.metrics(t), genai.OutputTokenUsageMetricName, 0, 1)
+				require.False(t, testutil.SpanStubHasAttr(f.spans.GetSpans()[0], genai.OutputTokens))
 			} else {
 				require.NoError(t, err)
-				require.True(t, usage.output.known)
-				require.Equal(t, tc.want, usage.output.value)
+				assertTokens(t, f.metrics(t), genai.OutputTokenUsageMetricName, int64(tc.want), 1)
+				require.EqualValues(
+					t,
+					tc.want,
+					value(t, f.spans.GetSpans()[0].Attributes, genai.OutputTokens).AsInt64(),
+				)
 			}
 		})
 	}
@@ -689,5 +720,39 @@ func TestHostMeasurementMappingRejectsContradictions(t *testing.T) {
 		// Arrange / Act / Assert: unsupported provenance never becomes a guess.
 		_, err := mapModel(modelResult{state: "completed", usage: u})
 		require.Error(t, err)
+	}
+}
+
+func TestPendingFinalDiscardedOnReadFailure(t *testing.T) {
+	for _, cancelled := range []bool{false, true} {
+		// Arrange.
+		f := newFixture(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		_, h, err := f.tracker.Recorder().
+			StartOperation(ctx, genai.Operation{Name: "chat", Locality: genai.ExecutionRemote}, genai.RecordingOptions{})
+		require.NoError(t, err)
+		want := errMapping
+		if cancelled {
+			want = context.Canceled
+		}
+		// Act.
+		err = finishStream(ctx, h, deltaMode, func(yield func(usageUpdate, error) bool) {
+			if !yield(usageUpdate{1, deltaMode, 42, true}, nil) {
+				return
+			}
+			if cancelled {
+				cancel()
+				return
+			}
+			yield(usageUpdate{}, want)
+		})
+		// Assert.
+		require.ErrorIs(t, err, want)
+		require.ErrorIs(t, h.Finish(genai.OperationResult{}), genai.ErrFinalized)
+		require.Len(t, f.spans.GetSpans(), 1)
+		require.Equal(t, codes.Error, f.spans.GetSpans()[0].Status.Code)
+		assertTokens(t, f.metrics(t), genai.OutputTokenUsageMetricName, 0, 1)
+		metrytest.AssertMetricAbsent(t, f.metrics(t), metrytest.MetricSelector{Name: genai.CostMetricName})
 	}
 }

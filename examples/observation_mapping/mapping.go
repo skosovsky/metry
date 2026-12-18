@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"math"
+	"iter"
 	"reflect"
 	"sync"
 
@@ -152,40 +152,86 @@ func mapModel(input modelResult) (mappedModel, error) {
 }
 
 type usageUpdate struct {
-	sequence int
+	sequence uint64
 	mode     string
 	tokens   int
 	terminal bool
 }
 
-// normalizeUpdates is host protocol logic, not a core accumulator. This example
-// producer reports output tokens only; a real producer maps its other fields too.
-func normalizeUpdates(updates []usageUpdate) (hostUsage, error) {
-	if len(updates) == 0 || !updates[len(updates)-1].terminal {
+func streamMode(mode string) genai.UsageMode {
+	switch mode {
+	case deltaMode:
+		return genai.UsageDelta
+	case "cumulative":
+		return genai.UsageCumulative
+	default:
+		return 0
+	}
+}
+
+// The application drives the iterator and only confirms a clean end.
+func collectOutput(
+	ctx context.Context,
+	h *genai.OperationHandle,
+	mode string,
+	updates iter.Seq2[usageUpdate, error],
+) (hostUsage, error) {
+	fold, err := genai.NewUsageFold(streamMode(mode), genai.UnitTokens, genai.SourceProvider)
+	if err != nil {
 		return hostUsage{}, errMapping
 	}
-	total := 0
-	mode := updates[0].mode
-	for i, u := range updates {
-		if u.sequence != i+1 || u.mode != mode || u.tokens < 0 || (u.terminal && i != len(updates)-1) {
-			return hostUsage{}, errMapping
+	for u, readErr := range updates {
+		if readErr != nil {
+			return hostUsage{}, readErr
 		}
-		switch mode {
-		case deltaMode:
-			if u.tokens > math.MaxInt-total {
-				return hostUsage{}, errMapping
-			}
-			total += u.tokens
-		case "cumulative":
-			if u.tokens < total {
-				return hostUsage{}, errMapping
-			}
-			total = u.tokens
-		default:
-			return hostUsage{}, errMapping
+		if ctx.Err() != nil {
+			return hostUsage{}, ctx.Err()
+		}
+		value := genai.Observe(u.tokens, genai.UnitTokens, genai.SourceProvider)
+		if err = h.ValidateStreamingUpdate(genai.Usage{OutputTokens: value}); err != nil {
+			return hostUsage{}, errors.Join(errMapping, err)
+		}
+		if err = fold.Push(u.sequence, streamMode(u.mode), value, u.terminal); err != nil {
+			return hostUsage{}, errors.Join(errMapping, err)
 		}
 	}
-	return hostUsage{output: reported(total, "tokens", "reported")}, nil
+	if ctx.Err() != nil {
+		return hostUsage{}, ctx.Err()
+	}
+	total, err := fold.End()
+	if err != nil {
+		return hostUsage{}, errors.Join(errMapping, err)
+	}
+	return hostUsage{output: reported(total.Value, "tokens", "reported")}, nil
+}
+
+func finishStream(
+	ctx context.Context,
+	h *genai.OperationHandle,
+	mode string,
+	updates iter.Seq2[usageUpdate, error],
+) error {
+	usage, readErr := collectOutput(ctx, h, mode, updates)
+	state := "completed"
+	if readErr != nil {
+		state = "failed"
+	}
+	mapped, err := mapModel(modelResult{state: state, usage: usage, err: readErr})
+	if err != nil {
+		return errors.Join(
+			readErr,
+			err,
+			h.Finish(
+				genai.OperationResult{
+					Status:    genai.OperationStatusError,
+					ErrorType: "stream_aborted",
+					Streaming: &genai.StreamTimings{},
+				},
+			),
+		)
+	}
+	mapped.result.Streaming = &genai.StreamTimings{}
+	return errors.Join(readErr, h.Finish(mapped.result, mapped.attributes...))
 }
 
 // Ownership is decided at host wiring time, not inferred from trace ancestry.

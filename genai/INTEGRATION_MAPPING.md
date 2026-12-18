@@ -49,16 +49,33 @@ the finite provider enum and an optional boolean, never arbitrary metadata.
 | cache/reasoning component | retain separately | components, never added to totals |
 | caller cost | explicit currency/source | cost counter, no pricing lookup |
 | cumulative stream updates | validate, never add | no intermediate accounting |
-| complete ordered delta sequence | host sums with integer overflow check | final usage only |
+| complete ordered delta sequence | UsageFold adds with checked int arithmetic | final usage only |
 | delta duplicate/gap/out-of-order/mixed mode | reject normalization | no fabricated total |
 | absent terminal usage | absence, even after partial updates | no inferred accounting |
 
-The example delta sequence has sequence numbers starting at one, one mode, a
-terminal marker on its last item and no earlier marker. Empty/incomplete streams
-are rejected. Integer overflow and negative values reject; known zero is retained.
-Cumulative snapshots may repeat but must be nondecreasing and sequenced; only the
-terminal snapshot is final. A terminal snapshot is a host assertion of completeness,
-not a fact inferred by metry. Other source protocols need their own explicit rules.
+Use one single-owner `NewUsageFold(mode, unit, source)` per integer
+sequence. Choose `UsageDelta` or `UsageCumulative`, tokens/images/frames,
+and measured, provider-reported or estimated source. Construct before use. Do not copy after starting or call concurrently.
+The fold needs no SDK, input buffer or worker.
+The host reads its iterator, translates types, validates snapshots on the
+handle, owns cancellation and passes only numeric updates to the fold.
+
+* Open: Push(sequence, mode, measurement, final) requires a present
+  nonnegative measurement and contiguous uint64 numbers starting at 1.
+  Identity is fixed. Add deltas or replace a nondecreasing snapshot
+  (equal values with distinct numbers are valid). Reject int overflow
+  and a sequence requiring a successor beyond MaxUint64.
+* Pending: a final marker still exposes no result. Any further update
+  invalidates the sequence. Only the host can confirm clean EOF with End.
+* Failed: invalid input or End without a final marker permanently rejects
+  the sequence with ErrInvalidObservation. No partial result is available.
+* Done: End returns one present measurement, including a known zero.
+  Further calls return ErrFinalized. The helper never records anything.
+
+On iterator error or cancellation discard the fold without confirming
+EOF. Finish the handle once without inferred totals, retaining an
+independently reported price and first-token evidence when available.
+Only the host processes messages or decides whether the input is complete.
 
 One physical model attempt has one accounting owner and one `OperationHandle`.
 The host rejects multiple owners before starting a recording. Logical operation

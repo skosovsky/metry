@@ -29,21 +29,13 @@ func run(ctx context.Context) error {
 		return err
 	}
 	// Returning the handler would not finish this stream. Only its terminal result does.
-	usage, err := normalizeUpdates(
-		[]usageUpdate{
-			{sequence: 1, mode: deltaMode, tokens: 2},
-			{sequence: 2, mode: deltaMode, tokens: terminalDeltaTokens, terminal: true},
-		},
-	)
-	if err != nil {
+	updates := func(yield func(usageUpdate, error) bool) {
+		if yield(usageUpdate{sequence: 1, mode: deltaMode, tokens: 2}, nil) {
+			yield(usageUpdate{sequence: 2, mode: deltaMode, tokens: terminalDeltaTokens, terminal: true}, nil)
+		}
+	}
+	if err = finishStream(ctx, handle, deltaMode, updates); err != nil {
 		return err
-	}
-	mapped, mapErr := mapModel(modelResult{state: "completed", usage: usage})
-	if mapErr != nil {
-		return mapErr
-	}
-	if finishErr := handle.Finish(mapped.result, mapped.attributes...); finishErr != nil {
-		return finishErr
 	}
 
 	evaluation, err := mapAssessment(

@@ -122,3 +122,22 @@ Host-owned usage/outcome/evaluation mapping and portable consumer gates: [integr
 under the finalization mutex after validation. Repeated/rejected callers do not
 write these fields. Host attributes are outside payload policy and must be
 sanitized before calling. See the mapping example for finite provider/domain facts.
+
+## Folding streamed integer usage
+
+[UsageFold](INTEGRATION_MAPPING.md#usage-and-terminal-ownership) validates
+one sequence in constant space. Push does not emit observations. End
+confirms EOF after a final marker. Only a successful End supplies a known
+total, including zero. On failure or cancellation finish the open handle
+once with the actual outcome and independent evidence. Do not also call
+RecordStreamingCompletion for that attempt.
+
+Before the first token there is no TTFT. A first token at 20 ms followed
+by cancellation at 100 ms retains 0.020 seconds. A known TTFT of zero
+requires FirstTokenPresent. Without final output tokens there is no
+derived output rate or interval. Preserve a separately reported price
+with its currency, otherwise leave cost absent. The applicable client
+token histograms on error record zeros with error.type and no usage source
+for missing totals. Those observations supply no billable token evidence.
+See the [host example](../examples/observation_mapping) and
+[measurement instructions](../BENCHMARKS.md).

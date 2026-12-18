@@ -2,8 +2,18 @@ package genai
 
 import (
 	"context"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"go.opentelemetry.io/otel/propagation"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
+	"github.com/skosovsky/metry"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -257,5 +267,189 @@ func TestCancelledStreamPreservesObservedFirstTokenWithoutFinalUsage(t *testing.
 				metrytest.AssertMetricAbsent(t, metrics, metrytest.MetricSelector{Name: TTFTMetricName})
 			}
 		})
+	}
+}
+
+func streamFixture(t *testing.T) (*Tracker, *tracetest.InMemoryExporter, func() metricdata.ResourceMetrics) {
+	t.Helper()
+	out := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(out))
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	t.Cleanup(func() {
+		require.NoError(t, tp.Shutdown(context.Background()))
+		require.NoError(t, mp.Shutdown(context.Background()))
+	})
+	p, err := metry.FromSDK(
+		metry.SDKDependencies{TracerProvider: tp, MeterProvider: mp, Propagator: propagation.TraceContext{}},
+	)
+	require.NoError(t, err)
+	tr, err := NewTrackerFromProvider(p)
+	require.NoError(t, err)
+	return tr, out, func() metricdata.ResourceMetrics {
+		var data metricdata.ResourceMetrics
+		require.NoError(t, reader.Collect(t.Context(), &data))
+		return data
+	}
+}
+
+func TestFoldedStreamCancelled(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		first  bool
+		delay  time.Duration
+		priced bool
+	}{
+		{"before", false, 0, false}, {"after", true, 20 * time.Millisecond, true}, {"zero", true, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Arrange.
+				tr, out, collect := streamFixture(t)
+				ctx, cancel := context.WithCancel(t.Context())
+				start := time.Now()
+				_, h, err := tr.Recorder().
+					StartOperation(ctx, Operation{Name: "chat", Locality: ExecutionRemote}, RecordingOptions{})
+				require.NoError(t, err)
+				fold, err := NewUsageFold(UsageDelta, UnitTokens, SourceProvider)
+				require.NoError(t, err)
+				time.Sleep(tc.delay)
+				result := OperationResult{
+					Status:    OperationStatusError,
+					ErrorType: "cancelled",
+					Streaming: &StreamTimings{FirstTokenPresent: tc.first, TTFT: time.Since(start)},
+				}
+				if tc.first {
+					v := Observe(2, UnitTokens, SourceProvider)
+					require.NoError(t, h.ValidateStreamingUpdate(Usage{OutputTokens: v}))
+					require.NoError(t, fold.Push(1, UsageDelta, v, false))
+				}
+				if tc.priced {
+					result.Usage.Cost = Observe(0.7, UnitCurrency, SourceProvider)
+					result.Usage.Currency = "USD"
+				}
+				// Act.
+				time.Sleep(100*time.Millisecond - tc.delay)
+				cancel()
+				require.Empty(t, out.GetSpans())
+				require.Empty(t, collect().ScopeMetrics)
+				require.NoError(t, h.Finish(result))
+				// Assert.
+				data := collect()
+				require.Len(t, out.GetSpans(), 1)
+				require.False(t, testutil.SpanStubHasAttr(out.GetSpans()[0], OutputTokens))
+				assertCancelledStream(t, data, tc.first, tc.delay, tc.priced)
+			})
+		})
+	}
+}
+
+func TestFoldedStreamConcurrentFinish(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Arrange.
+		tr, out, collect := streamFixture(t)
+		_, h, err := tr.Recorder().
+			StartOperation(t.Context(), Operation{Name: "chat", Locality: ExecutionRemote}, RecordingOptions{})
+		require.NoError(t, err)
+		fold, err := NewUsageFold(UsageDelta, UnitTokens, SourceProvider)
+		require.NoError(t, err)
+		for i, v := range []int{2, 3} {
+			m := Observe(v, UnitTokens, SourceProvider)
+			require.NoError(t, h.ValidateStreamingUpdate(Usage{OutputTokens: m}))
+			require.NoError(t, fold.Push(uint64(i+1), UsageDelta, m, i == 1))
+			require.Empty(t, collect().ScopeMetrics)
+		}
+		total, err := fold.End()
+		require.NoError(t, err)
+		time.Sleep(time.Second)
+		result := OperationResult{
+			Status:    OperationStatusOK,
+			Streaming: &StreamTimings{FirstTokenPresent: true},
+			Usage:     Usage{OutputTokens: total},
+		}
+		// Act.
+		var wg sync.WaitGroup
+		outcomes := make(chan error, 32)
+		for range cap(outcomes) {
+			wg.Go(func() { outcomes <- h.Finish(result) })
+		}
+		wg.Wait()
+		close(outcomes)
+		// Assert.
+		wins := 0
+		for err := range outcomes {
+			if err == nil {
+				wins++
+			} else {
+				require.ErrorIs(t, err, ErrFinalized)
+			}
+		}
+		require.Equal(t, 1, wins)
+		require.ErrorIs(t, h.Finish(result), ErrFinalized)
+		data := collect()
+		spans := out.GetSpans()
+		require.Len(t, spans, 1)
+		obs := projectLifecycleWire(t, tr.Profile(), spans)[0]
+		obs.Accounting.ActualSpans = len(spans)
+		obs.Accounting.Expected = []AccountingMeasurement{
+			{Instrument: InferenceDurationMetricName, Count: 1, Total: 1},
+			{Instrument: TTFTMetricName, Count: 1},
+			{Instrument: DerivedOutputTokensPerSecondMetricName, Count: 1, Total: 5},
+			{Instrument: DerivedMeanOutputTokenIntervalMetricName, Count: 1, Total: 0.25},
+			{Instrument: OutputTokenUsageMetricName, Count: 1, IntegerTotal: 5},
+		}
+		for _, name := range []string{InferenceDurationMetricName, TTFTMetricName, DerivedOutputTokensPerSecondMetricName, DerivedMeanOutputTokenIntervalMetricName} {
+			obs.Accounting.Actual = append(obs.Accounting.Actual, projectFloatAccounting(t, data, name))
+		}
+		hist := metrytest.FindInt64Histogram(t, data, metrytest.MetricSelector{Name: OutputTokenUsageMetricName})
+		require.Len(t, hist.DataPoints, 1)
+		point := hist.DataPoints[0]
+		obs.Accounting.Actual = append(
+			obs.Accounting.Actual,
+			AccountingMeasurement{Instrument: OutputTokenUsageMetricName, Count: point.Count, IntegerTotal: point.Sum},
+		)
+		checkProjectedBoundary(t, tr.Contract(), obs, true)
+		obs.Accounting.Actual[len(obs.Accounting.Actual)-1].Count++
+		checkProjectedBoundary(t, tr.Contract(), obs, false)
+	})
+}
+
+func assertCancelledStream(
+	t *testing.T,
+	data metricdata.ResourceMetrics,
+	first bool,
+	delay time.Duration,
+	priced bool,
+) {
+	t.Helper()
+	require.InDelta(t, 0.1, projectFloatAccounting(t, data, InferenceDurationMetricName).Total, 0)
+	for _, name := range []string{DerivedOutputTokensPerSecondMetricName, DerivedMeanOutputTokenIntervalMetricName} {
+		metrytest.AssertMetricAbsent(t, data, metrytest.MetricSelector{Name: name})
+	}
+	for _, name := range []string{InputTokenUsageMetricName, OutputTokenUsageMetricName} {
+		hist := metrytest.FindInt64Histogram(t, data, metrytest.MetricSelector{Name: name})
+		require.Len(t, hist.DataPoints, 1)
+		point := hist.DataPoints[0]
+		require.EqualValues(t, 1, point.Count)
+		require.Zero(t, point.Sum)
+		require.False(t, point.Attributes.HasValue(usageSourceKey))
+		require.Equal(t, "cancelled", testutil.SpanStringAttr(t, point.Attributes, ErrorType))
+	}
+	if first {
+		point := projectFloatAccounting(t, data, TTFTMetricName)
+		require.EqualValues(t, 1, point.Count)
+		require.InDelta(t, delay.Seconds(), point.Total, 0)
+	} else {
+		metrytest.AssertMetricAbsent(t, data, metrytest.MetricSelector{Name: TTFTMetricName})
+	}
+	if priced {
+		require.InDelta(
+			t,
+			0.7,
+			metrytest.Float64SumValue(t, data, metrytest.MetricSelector{Name: CostMetricName}),
+			0,
+		)
+	} else {
+		metrytest.AssertMetricAbsent(t, data, metrytest.MetricSelector{Name: CostMetricName})
 	}
 }
