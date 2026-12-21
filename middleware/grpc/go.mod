@@ -3,7 +3,7 @@ module github.com/skosovsky/metry/middleware/grpc
 go 1.27.5
 
 require (
-	github.com/skosovsky/metry v0.0.0
+	github.com/skosovsky/metry v0.11.1
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.73.0
 	go.opentelemetry.io/otel v1.48.0
@@ -31,5 +31,3 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261214173527-5f09e1c32006 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-replace github.com/skosovsky/metry => ../..

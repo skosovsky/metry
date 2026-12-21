@@ -3,7 +3,7 @@ module github.com/skosovsky/metry/integration/otlp
 go 1.27.5
 
 require (
-	github.com/skosovsky/metry v0.0.0
+	github.com/skosovsky/metry v0.11.1
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp v1.48.0
@@ -37,6 +37,3 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261214173527-5f09e1c32006 // indirect
 	google.golang.org/grpc v1.86.0 // indirect
 )
-
-// Development tests use the local root; release candidates use the matching module version.
-replace github.com/skosovsky/metry => ../..
