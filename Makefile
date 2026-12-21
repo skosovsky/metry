@@ -92,3 +92,26 @@ release-resume:
 # Archive a successfully published and verified release.
 release-finish:
 	@./scripts/release.sh finish
+
+# setup installs tools in this checkout only. Keep paths absolute for submodules.
+export PATH := $(CURDIR)/.tools/bin:$(CURDIR)/.tools/go/bin:$(PATH)
+
+.PHONY: setup build vet fmt check run
+setup:
+	@bash scripts/setup.sh
+
+build vet:
+	@for module in $(MODULES); do \
+		echo "[$@] $$module"; \
+		(cd "$$module" && go $@ ./...) || exit $$?; \
+	done
+
+fmt:
+	@for module in $(MODULES); do \
+		(cd "$$module" && golangci-lint fmt ./...) || exit $$?; \
+	done
+
+check: build vet lint test
+
+run:
+	@go run ./examples/enrich
