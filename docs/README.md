@@ -4,6 +4,7 @@
 
 ## Карта
 
+- [Аудит и настройки облачной среды](ai-native-audit.md).
 - [Архитектура](architecture.md) и [решение о границах модулей](decisions/0001-modules.md).
 - [Установка и API](../README.md), [владение SDK](../INTEGRATION.md), [конфиденциальность](../PRIVACY.md), [gRPC](../middleware/grpc/README.md).
 - [Контракт GenAI](../genai/CONTRACT.md), [семантика](../genai/SEMANTICS.md), [исходы](../genai/OUTCOMES.md), [адаптеры](../genai/INTEGRATION_MAPPING.md), [миграция](../genai/MIGRATION.md).
