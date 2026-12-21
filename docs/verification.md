@@ -1,6 +1,6 @@
 # Repository verification
 
-Start with `bash scripts/setup.sh` on Debian 12 or `make setup` with Make installed. Run `make check` from the repository root.
+Start with `bash scripts/setup.sh` on Debian 13 or `make setup` with Make installed. Run `make check` from the repository root.
 Make calls Go and golangci-lint directly. Modules are discovered from `go.mod`,
 excluding hidden directories and vendor. Every command uses `GOWORK=off`.
 All discovered modules are tested and published, including `integration/otlp`.
@@ -51,7 +51,7 @@ requirements, selected versions and checksums before and after testing.
 The release candidate uses the prepared file proxy. No paid provider test
 is currently implemented. See [consumer results](releases/v0.11.0/consumers.md).
 
-Prerequisites are Bash, Git, Make, Go, golangci-lint, a C toolchain for race tests,
+Prerequisites are Bash, Git with `show-ref --exists`, Make, Go, golangci-lint, a C toolchain for race tests,
 loopback networking and public Go module proxy/checksum access. Missing selected
 prerequisites fail tests; no prerequisite-based skip is used. Python 3.10+ is required. No PDF runtime, observability credentials or external collector is required. Docker is
 needed only to reproduce the Linux checks from macOS.

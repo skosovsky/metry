@@ -21,6 +21,11 @@ if [[ $os == Linux ]]; then
   fi
 fi
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3,10) else "Need Python 3.10+")'
+git_help=$(LC_ALL=C git show-ref -h 2>&1 || true)
+if [[ "$git_help" != *--exists* ]]; then
+  echo "Release tests need Git with show-ref --exists. Upgrade Git or use Debian 13." >&2
+  exit 1
+fi
 mkdir -p .tools/bin
 tmp=$(mktemp -d .tools/setup.XXXXXXXX)
 trap 'rm -rf "$tmp"' EXIT
