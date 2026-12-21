@@ -1,0 +1,18 @@
+00 iteration 6 6710f9b1abe04ae5f512fbcf742b1ba364d46b99 A 15/15 100% 0 B 15/15 100% 0
+00 iteration 7 and 01 iteration 1 dcdab26fa3f270402abc4419e5e620abf204002e A and B 15/15 and 5/5, 0 open, 3b86af6
+02 iteration 4 10d651fd0e1c495faca4e33efeee93fc01f85bf9 A and B 5/5 100% 0 open 29a4626
+03 iteration 3 round4 ad06f756e79f5dbc31624fc88205331776ae807d A and B 5/5 100% 0 open b6e8c76
+04 iteration 2 15a76b07a5635ecb61ff435185b4148d9973343a A and B 5/5 100% 0 open 25c4f4e
+05 iteration 2 5a05625384be9f4f9929f81aaf2035bb57e40954 A and B 5/5 100% 0 open 6485e36
+06 iteration 2 28e07e2149236bf57a0b572489c1ffb06dd9f89d A and B 5/5 100% 0 open d46cfa0
+06 iteration 3 reopen07 and 07 iteration 4 round7 dc93276c2e7ef95db3ea66a0b8436fa53a977cb6 A and B 5/5 and 8/8 100% 0 open 6d9e0d9
+08 iteration 9 round9 176b82ba2f410e73dfc7e22eecb90fac6b3d10d7 A and B 7/7 100% 0 open e57e902
+09 iteration 4 round4 13b50a961b48de0579a5a74ef074e936b96fc8f4 A and B 5/5 100% 0 open be02e02
+10 iteration 2 round2 cbdacfcc481dd6a5a0f15fd2435187be3b274ce8 A and B 6/6 100% 0 open 6290f9d
+11 iteration 2 round2 1a24f8c04d7ab4efef29c4930bad8b2ba9335671 A and B 5/5 100% 0 open 8a3e428
+12 iteration 1 4b492bf3852662809c68cbe6902590ab111cff75 A and B 5/5 100% 0 open 2771791
+13 iteration 2 round2 8d1f5582db102e45c413c91d7edf73e076437d2c A and B 5/5 100% 0 open e715b5c
+14 iteration 1 round2 51f4a97846b2b2126881e3d17ce155d282dc3f59 A and B 9/9 + U1 U2 = 11/11 100% 0 open 7799c19
+14 reopened after 15 A3 tidy detected stale checksum from x/mod/zip.test
+14 iteration 4 round5 a84db7c3b35345ae99c825958ec32cdaf69a90cd A and B 11/11 100% 0 open 5436b07
+15 iteration 1 31dec5301c9037c0bf377d9261d7def9bccd5f3c A and B 12/12 100% 0 open aacd959

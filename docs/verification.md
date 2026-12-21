@@ -1,6 +1,6 @@
 # Repository verification
 
-The infrastructure follows ragy commit `91e3ff2cdc87c49b5ad9d1cf0afa23d35832521e`.
+Start with `bash scripts/setup.sh` on Debian 12 or `make setup` with Make installed. Run `make check` from the repository root.
 Make calls Go and golangci-lint directly. Modules are discovered from `go.mod`,
 excluding hidden directories and vendor. Every command uses `GOWORK=off`.
 All discovered modules are tested and published, including `integration/otlp`.
@@ -8,6 +8,11 @@ scripts/profile.py compares tagged discovery with ordinary Go tests, reports exc
 
 | Command | Scope |
 |---|---|
+| `make setup` | Prepare local Go and lint tools and verify module dependencies. |
+| `make check` | Build, vet, lint and ordinary race tests across all modules. |
+| `make build`, `make vet` | Compile or analyze each module. |
+| `make fmt` | Apply configured formatters without automatic lint fixes. |
+| `make run` | Run the in-memory enrichment example. |
 | `make modules` | Sorted module inventory. |
 | `make lint` | Config verification, formatting diff and lint; no source changes. |
 | `make test` | Fresh ordinary tests with the race detector in every module. |
