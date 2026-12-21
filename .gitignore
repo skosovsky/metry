@@ -36,3 +36,11 @@ Thumbs.db
 # Build
 /dist
 /bin
+.env.*
+!.env.example
+/.cache/
+/.tools/
+**/__pycache__/
+*.prof
+*.pprof
+/coverage/
